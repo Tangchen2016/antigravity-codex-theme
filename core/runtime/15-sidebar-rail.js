@@ -897,6 +897,11 @@
     }
 
     function syncSidebarHeaderSearch() {
+      const scroller = host?.querySelector('[data-sidebar-scroll-container="true"]');
+      if (scroller && !scroller.hasAttribute('data-ag-custom-scrollbar')) {
+        scroller.classList.add('scrollbar-none');
+        scroller.setAttribute('data-ag-custom-scrollbar', 'true');
+      }
       const newChatBtn = nativeAction('[data-testid="new-conversation-button"]');
       const topActionsParent = newChatBtn?.parentElement;
       if (topActionsParent && !topActionsParent.querySelector('.ag-sidebar-brand-bar')) {
@@ -1347,6 +1352,10 @@
       host?.querySelectorAll('[data-ag-has-preview]').forEach((el) => el.removeAttribute('data-ag-has-preview'));
       host?.querySelectorAll('[data-ag-date-group]').forEach((el) => el.removeAttribute('data-ag-date-group'));
       host?.querySelectorAll('[data-ag-top-group]').forEach((el) => el.removeAttribute('data-ag-top-group'));
+      host?.querySelectorAll('[data-ag-custom-scrollbar="true"]').forEach((el) => {
+        el.classList.remove('scrollbar-none');
+        el.removeAttribute('data-ag-custom-scrollbar');
+      });
       priorityIds.clear();
       try { delete window.__ag_render_conversation_previews; } catch { window.__ag_render_conversation_previews = null; }
       toggle?.parentElement?.querySelector('.ag-topbar-new-chat')?.remove();
