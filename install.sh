@@ -39,7 +39,7 @@ echo "正在获取 ${REPO} (${REF})..."
 downloaded=0
 if command -v git >/dev/null 2>&1; then
   if git clone --depth=1 --filter=blob:none --sparse --branch "$REF" "https://github.com/${REPO}.git" "$TMP_DIR" >/dev/null 2>&1; then
-    if git -C "$TMP_DIR" sparse-checkout set core user >/dev/null 2>&1; then
+    if git -C "$TMP_DIR" sparse-checkout set core user >/dev/null 2>&1 && [ -f "$TMP_DIR/install.mjs" ] && [ -f "$TMP_DIR/package.json" ]; then
       downloaded=1
     fi
   fi

@@ -63,6 +63,15 @@
     let lastSidebarWidth = -1;
     let lastFullscreen = null;
     let lastDateGroupsSig = '';
+    const PRIORITY_STORAGE_KEY = 'ag_codex_show_priority';
+    let showPrioritySection = (() => {
+      try { return localStorage.getItem(PRIORITY_STORAGE_KEY) !== '0'; } catch { return true; }
+    })();
+    let isSwitchingView = false;
+    let silentSwitchTimer = null;
+    const priorityIds = new Set();
+    let wasStatusView = null;
+    let strictStatusReset = false;
     let mountRaf = 0;
     let resizeRaf = 0;
     let floatingTip = null;
@@ -183,9 +192,10 @@
             floatingTip.hidden = true;
             document.body.appendChild(floatingTip);
           }
+          const text = label || btn.getAttribute('aria-label') || '';
           floatingTip.innerHTML = shortcut
-            ? `<span>${label}</span><kbd>${shortcut}</kbd>`
-            : `<span>${label}</span>`;
+            ? `<span>${text}</span><kbd>${shortcut}</kbd>`
+            : `<span>${text}</span>`;
           floatingTip.hidden = false;
           const rect = btn.getBoundingClientRect();
           const tipRect = floatingTip.getBoundingClientRect();
@@ -556,46 +566,133 @@
       return '更早';
     }
 
+    function collectSectionRows(headerEl) {
+      if (!headerEl || !host) return [];
+      let anchor = headerEl;
+      while (anchor && anchor.parentElement && !anchor.nextElementSibling?.querySelector?.('.agy-sidebar-row')) {
+        anchor = anchor.parentElement;
+        if (anchor === host) { anchor = null; break; }
+      }
+      if (!anchor) return [];
+      const rows = [];
+      let cur = anchor.nextElementSibling;
+      while (cur) {
+        if (cur.querySelector?.('[data-testid="project-header"]')) break;
+        if (cur.matches?.('.agy-sidebar-row')) rows.push(cur);
+        else rows.push(...cur.querySelectorAll('.agy-sidebar-row'));
+        cur = cur.nextElementSibling;
+      }
+      return rows;
+    }
+
     function syncSidebarDateGroups() {
       if (!host) return;
       const allRows = host.querySelectorAll('.agy-sidebar-row[data-ag-date-group]');
-      const headers = [...host.querySelectorAll('[data-testid="project-header"]')];
-      const idleHeader = headers.find((h) => /空闲|Idle/i.test(h.textContent || ''));
-      if (!idleHeader) {
+      const sectionH2 = host.querySelector('.group\\/section-header:has([data-testid="sidebar-add-project-button"]) > h2');
+      const statusView = isStatusGroupedView();
+      if (!statusView) {
+        if (wasStatusView === true) {
+          priorityIds.clear();
+          strictStatusReset = true;
+        }
+        wasStatusView = false;
+        if (sectionH2?.hasAttribute('data-ag-top-group')) {
+          sectionH2.removeAttribute('data-ag-top-group');
+        }
         if (lastDateGroupsSig !== 'none') {
           for (const r of allRows) r.removeAttribute('data-ag-date-group');
           lastDateGroupsSig = 'none';
         }
         return;
       }
-      let anchor = idleHeader;
-      while (anchor && anchor.parentElement && !anchor.nextElementSibling?.querySelector?.('.agy-sidebar-row')) {
-        anchor = anchor.parentElement;
-        if (anchor === host) { anchor = null; break; }
+      if (wasStatusView === false) {
+        priorityIds.clear();
+        strictStatusReset = true;
+        lastDateGroupsSig = '';
       }
-      if (!anchor) return;
-      const idleRows = [];
-      let cur = anchor.nextElementSibling;
-      while (cur) {
-        if (cur.querySelector?.('[data-testid="project-header"]')) break;
-        if (cur.matches?.('.agy-sidebar-row')) idleRows.push(cur);
-        else idleRows.push(...cur.querySelectorAll('.agy-sidebar-row'));
-        cur = cur.nextElementSibling;
+      wasStatusView = true;
+      const headers = [...host.querySelectorAll('[data-testid="project-header"]')];
+      const inProgressHeader = headers.find((h) =>
+        h.getAttribute('data-project-label') === 'In Progress' ||
+        /^(?:进行中|In Progress)$/i.test((h.textContent || '').trim())
+      );
+      const idleHeader = headers.find((h) =>
+        h.getAttribute('data-project-label') === 'Idle' ||
+        /^(?:空闲|Idle)$/i.test((h.textContent || '').trim())
+      );
+      const inProgressRows = collectSectionRows(inProgressHeader);
+      const idleRows = collectSectionRows(idleHeader);
+      if (inProgressRows.length > 0) {
+        strictStatusReset = false;
+        for (const r of inProgressRows) {
+          const cid = r.getAttribute('data-cascade-id');
+          if (cid) priorityIds.add(cid);
+        }
       }
-      const firstRow = idleRows[0];
-      const lastRow = idleRows[idleRows.length - 1];
-      const dateSig = `${idleRows.length}|${firstRow?.getAttribute('data-cascade-id') || ''}:${firstRow?.querySelector('.agy-row-status')?.textContent?.trim() || ''}|${lastRow?.getAttribute('data-cascade-id') || ''}:${lastRow?.querySelector('.agy-row-status')?.textContent?.trim() || ''}`;
+      const hasUnreadBadge = (row) => Boolean(row.querySelector('.agy-row-status > :not([data-screenshot-volatile="true"])'));
+      const priorityIdleRows = [];
+      let nonPinnedCount = 0;
+      for (const row of idleRows) {
+        const cid = row.getAttribute('data-cascade-id') || '';
+        const isPinned = row.getAttribute('data-pinned') === 'true';
+        const isUnread = hasUnreadBadge(row);
+        const statusText = row.querySelector('.agy-row-status')?.textContent?.trim();
+        const ageMs = parseRelativeAgeMs(statusText);
+        const recent = !strictStatusReset && ageMs !== null && ageMs <= 10 * 60 * 1000;
+        const qualifies = isPinned || isUnread || (cid && priorityIds.has(cid)) || recent;
+        if (!qualifies) break;
+        if (!isPinned) {
+          if (nonPinnedCount >= 5) break;
+          nonPinnedCount += 1;
+        }
+        priorityIdleRows.push(row);
+      }
+      const priorityRows = showPrioritySection ? [...inProgressRows, ...priorityIdleRows] : [];
+      const dateIdleRows = showPrioritySection ? idleRows.slice(priorityIdleRows.length) : [...inProgressRows, ...idleRows];
+      const combinedRows = [...priorityRows, ...dateIdleRows];
+      const firstRow = combinedRows[0];
+      const lastRow = combinedRows[combinedRows.length - 1];
+      const firstIdle = dateIdleRows[0];
+      const firstIdleBucket = firstIdle
+        ? (getDateGroupLabel(parseRelativeAgeMs(firstIdle.querySelector('.agy-row-status')?.textContent?.trim())) || (inProgressRows.includes(firstIdle) ? '今天' : ''))
+        : '';
+      const topGroupLabel =
+        priorityRows.length > 0
+          ? '优先事项'
+          : firstIdleBucket;
+      const unreadMask = idleRows.slice(0, 6).map((r) => (hasUnreadBadge(r) ? '1' : '0')).join('');
+      const dateSig = `${showPrioritySection ? 1 : 0}|${topGroupLabel}|${inProgressRows.length}|${priorityIdleRows.length}|${dateIdleRows.length}|${unreadMask}|${strictStatusReset ? 1 : 0}|${firstRow?.getAttribute('data-cascade-id') || ''}|${firstIdle?.getAttribute('data-cascade-id') || ''}:${firstIdle?.querySelector('.agy-row-status')?.textContent?.trim() || ''}|${lastRow?.getAttribute('data-cascade-id') || ''}:${lastRow?.querySelector('.agy-row-status')?.textContent?.trim() || ''}`;
       if (dateSig === lastDateGroupsSig) return;
       lastDateGroupsSig = dateSig;
-      const seen = new Set(idleRows);
+      if (sectionH2) {
+        if (topGroupLabel) {
+          if (sectionH2.getAttribute('data-ag-top-group') !== topGroupLabel) {
+            sectionH2.setAttribute('data-ag-top-group', topGroupLabel);
+          }
+        } else if (sectionH2.hasAttribute('data-ag-top-group')) {
+          sectionH2.removeAttribute('data-ag-top-group');
+        }
+      }
+      const seen = new Set(combinedRows);
       for (const r of allRows) {
         if (!seen.has(r)) r.removeAttribute('data-ag-date-group');
       }
-      let prevBucket = null;
-      for (const row of idleRows) {
+      const hasInlineTop = Boolean(sectionH2 && topGroupLabel);
+      for (let i = 0; i < priorityRows.length; i++) {
+        const row = priorityRows[i];
+        if (i === 0 && !hasInlineTop) {
+          if (row.getAttribute('data-ag-date-group') !== '优先事项') {
+            row.setAttribute('data-ag-date-group', '优先事项');
+          }
+        } else if (row.hasAttribute('data-ag-date-group')) {
+          row.removeAttribute('data-ag-date-group');
+        }
+      }
+      let prevBucket = (priorityRows.length === 0 && hasInlineTop) ? topGroupLabel : null;
+      for (const row of dateIdleRows) {
         const statusText = row.querySelector('.agy-row-status')?.textContent?.trim();
         const ageMs = parseRelativeAgeMs(statusText);
-        const bucket = getDateGroupLabel(ageMs);
+        const bucket = getDateGroupLabel(ageMs) || (!showPrioritySection && inProgressRows.includes(row) ? '今天' : null);
         if (bucket && bucket !== prevBucket) {
           if (row.getAttribute('data-ag-date-group') !== bucket) {
             row.setAttribute('data-ag-date-group', bucket);
@@ -605,25 +702,256 @@
           row.removeAttribute('data-ag-date-group');
         }
       }
+      syncViewToggleButton();
+    }
+
+    function syncViewToggleButton(forcedInStatus) {
+      const btn = host?.querySelector('.ag-sidebar-view-toggle');
+      if (!btn) return;
+      const inStatus = typeof forcedInStatus === 'boolean' ? forcedInStatus : isStatusGroupedView();
+      if (inStatus) btn.setAttribute('data-active', 'true');
+      else btn.removeAttribute('data-active');
+      btn.setAttribute('aria-pressed', inStatus ? 'true' : 'false');
+      btn.setAttribute('aria-label', inStatus ? '切换到项目视图（右键显示选项）' : '切换到状态视图（右键显示选项）');
+    }
+
+    const findDisplayOptionsBtn = () => {
+      if (!host) return null;
+      return [...host.querySelectorAll('button:not(.ag-sidebar-view-toggle)')].find((b) =>
+        /^(?:显示选项|Display Options)$/i.test((b.getAttribute('aria-label') || '').trim())
+      ) || null;
+    };
+
+    const findGroupByController = () => {
+      const btn = findDisplayOptionsBtn();
+      if (!btn) return null;
+      const fk = Object.keys(btn).find((k) => k.startsWith('__reactFiber$'));
+      let fiber = fk ? btn[fk] : null;
+      for (let i = 0; i < 30 && fiber; i++, fiber = fiber.return) {
+        const p = fiber.memoizedProps;
+        if (p && typeof p.setGroupBy === 'function' && typeof p.groupBy === 'string') {
+          return { groupBy: p.groupBy, setGroupBy: p.setGroupBy };
+        }
+      }
+      return null;
+    };
+
+    const waitForElement = (finder, timeoutMs) => new Promise((resolve) => {
+      const immediate = finder();
+      if (immediate) { resolve(immediate); return; }
+      let done = false;
+      const finish = (val) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        obs.disconnect();
+        resolve(val);
+      };
+      const obs = new MutationObserver(() => {
+        const hit = finder();
+        if (hit) finish(hit);
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+      const timer = setTimeout(() => finish(finder()), timeoutMs);
+    });
+
+    async function switchSidebarGroupingView(targetMode) {
+      if (isSwitchingView || !host) return;
+      const ctrl = findGroupByController();
+      if (ctrl) {
+        hideFloatingTip();
+        syncViewToggleButton(targetMode === 'status');
+        priorityIds.clear();
+        strictStatusReset = true;
+        lastDateGroupsSig = '';
+        ctrl.setGroupBy(targetMode === 'project' ? 'project' : 'status');
+        const resync = () => {
+          syncSidebarDateGroups();
+          applySidebarPreviews();
+          syncViewToggleButton();
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(resync);
+        else resync();
+        setTimeout(() => {
+          if (targetMode === 'project' && isStatusGroupedView()) {
+            const nextCtrl = findGroupByController();
+            nextCtrl?.setGroupBy('workspace');
+          }
+          resync();
+        }, 60);
+        return;
+      }
+      const displayBtn = findDisplayOptionsBtn();
+      if (!displayBtn) return;
+      isSwitchingView = true;
+      hideFloatingTip();
+      syncViewToggleButton(targetMode === 'status');
+      clearTimeout(silentSwitchTimer);
+      document.documentElement.classList.add('ag-silent-menu-switch');
+      silentSwitchTimer = setTimeout(() => {
+        document.documentElement.classList.remove('ag-silent-menu-switch');
+      }, 450);
+      try {
+        displayBtn.click();
+        const groupItem = await waitForElement(() => {
+          return [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((el) =>
+            /分组方式|Group by/i.test(el.textContent || '')
+          );
+        }, 250);
+        if (!groupItem) {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          syncViewToggleButton();
+          return;
+        }
+        const r = groupItem.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        groupItem.dispatchEvent(new PointerEvent('pointerenter', { clientX: cx, clientY: cy, pointerType: 'mouse', bubbles: true }));
+        groupItem.dispatchEvent(new PointerEvent('pointermove', { clientX: cx, clientY: cy, pointerType: 'mouse', bubbles: true }));
+        groupItem.focus?.();
+        groupItem.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+        groupItem.click();
+        const targetRe = targetMode === 'project'
+          ? /^(?:项目|Project|Workspace)$/i
+          : /^(?:状态|Status)$/i;
+        const radioItem = await waitForElement(() => {
+          const menus = [...document.querySelectorAll('[role="menu"]')];
+          for (let i = menus.length - 1; i >= 0; i--) {
+            const hit = [...menus[i].querySelectorAll('[role="menuitemradio"]')].find((el) =>
+              targetRe.test((el.textContent || '').trim())
+            );
+            if (hit) return hit;
+          }
+          return null;
+        }, 250);
+        if (radioItem) {
+          radioItem.click();
+        }
+        // Close Base UI menu/submenu portals cleanly without firing Escape (which Double-Esc stop listens to)
+        for (let i = 0; i < 3 && document.querySelector('[role="menu"]'); i++) {
+          const portalBackdrop = document.querySelector('[data-base-ui-portal] > [role="presentation"]');
+          (portalBackdrop || document.body).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          await new Promise((res) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(res) : setTimeout(res, 16)));
+        }
+        try { displayBtn.blur?.(); } catch {}
+        priorityIds.clear();
+        strictStatusReset = true;
+        lastDateGroupsSig = '';
+        const resync = () => {
+          syncSidebarDateGroups();
+          applySidebarPreviews();
+          syncViewToggleButton();
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(resync);
+        else resync();
+        setTimeout(resync, 80);
+      } finally {
+        const release = () => {
+          clearTimeout(silentSwitchTimer);
+          document.documentElement.classList.remove('ag-silent-menu-switch');
+          isSwitchingView = false;
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(release);
+        else setTimeout(release, 16);
+      }
+    }
+
+    function injectPriorityMenuOption() {
+      if (document.documentElement.classList.contains('ag-silent-menu-switch')) return;
+      const menus = document.querySelectorAll('[role="menu"]');
+      for (let i = 0; i < menus.length; i++) {
+        const menu = menus[i];
+        const hasGroupItem = [...menu.querySelectorAll('[role="menuitem"]')].some((el) =>
+          /分组方式|Group by/i.test(el.textContent || '')
+        );
+        if (!hasGroupItem) continue;
+        const existing = menu.querySelector('.ag-menu-priority-toggle');
+        if (existing) {
+          existing.setAttribute('data-checked', showPrioritySection ? 'true' : 'false');
+          existing.setAttribute('aria-checked', showPrioritySection ? 'true' : 'false');
+          continue;
+        }
+        const divider = document.createElement('div');
+        divider.className = 'ag-menu-priority-divider';
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.role = 'menuitemcheckbox';
+        item.className = 'ag-menu-priority-toggle';
+        item.setAttribute('data-checked', showPrioritySection ? 'true' : 'false');
+        item.setAttribute('aria-checked', showPrioritySection ? 'true' : 'false');
+        item.innerHTML = '<span>优先事项部分</span><span class="ag-menu-check" aria-hidden="true">✓</span>';
+        item.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          showPrioritySection = !showPrioritySection;
+          try { localStorage.setItem(PRIORITY_STORAGE_KEY, showPrioritySection ? '1' : '0'); } catch {}
+          item.setAttribute('data-checked', showPrioritySection ? 'true' : 'false');
+          item.setAttribute('aria-checked', showPrioritySection ? 'true' : 'false');
+          lastDateGroupsSig = '';
+          syncSidebarDateGroups();
+        }, options);
+        menu.appendChild(divider);
+        menu.appendChild(item);
+      }
     }
 
     function syncSidebarHeaderSearch() {
-      const addProj = host?.querySelector('[data-testid="sidebar-add-project-button"]');
-      const group = addProj?.parentElement;
-      if (group && !group.querySelector('.ag-sidebar-inline-search')) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'ag-sidebar-inline-search';
-        btn.setAttribute('aria-label', '搜索会话');
-        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>';
-        btn.addEventListener('click', () => {
+      const newChatBtn = nativeAction('[data-testid="new-conversation-button"]');
+      const topActionsParent = newChatBtn?.parentElement;
+      if (topActionsParent && !topActionsParent.querySelector('.ag-sidebar-brand-bar')) {
+        const brandBar = document.createElement('div');
+        brandBar.className = 'ag-sidebar-brand-bar';
+
+        const brandTitle = document.createElement('span');
+        brandTitle.className = 'ag-sidebar-brand-title';
+        brandTitle.textContent = 'Antigravity';
+
+        const actionsWrap = document.createElement('div');
+        actionsWrap.className = 'ag-sidebar-top-actions';
+
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'ag-sidebar-view-toggle';
+        toggleBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+        toggleBtn.addEventListener('click', () => {
+          switchSidebarGroupingView(isStatusGroupedView() ? 'project' : 'status');
+        }, options);
+        toggleBtn.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          hideFloatingTip();
+          findDisplayOptionsBtn()?.click();
+        }, options);
+        bindCodexTooltip(toggleBtn, '');
+
+        const searchBtn = document.createElement('button');
+        searchBtn.type = 'button';
+        searchBtn.className = 'ag-sidebar-inline-search';
+        searchBtn.setAttribute('aria-label', '搜索会话');
+        searchBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>';
+        searchBtn.addEventListener('click', () => {
           hideFloatingTip();
           document.querySelector(SEARCH)?.click();
         }, options);
-        bindCodexTooltip(btn, '搜索会话', '⌘K');
-        group.appendChild(btn);
+        bindCodexTooltip(searchBtn, '搜索会话', '⌘K');
+
+        actionsWrap.appendChild(toggleBtn);
+        actionsWrap.appendChild(searchBtn);
+        brandBar.appendChild(brandTitle);
+        brandBar.appendChild(actionsWrap);
+        topActionsParent.insertBefore(brandBar, newChatBtn);
+        syncViewToggleButton();
       }
-      const newChatBtn = nativeAction('[data-testid="new-conversation-button"]');
+      const displayBtn = findDisplayOptionsBtn();
+      if (displayBtn && !displayBtn.hasAttribute('data-ag-sliders-btn')) {
+        displayBtn.setAttribute('data-ag-sliders-btn', 'true');
+        if (!displayBtn.querySelector('.ag-sliders-icon')) {
+          displayBtn.insertAdjacentHTML(
+            'beforeend',
+            '<svg class="ag-sliders-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="8" x2="20" y2="8"/><circle cx="15" cy="8" r="2" fill="var(--sidebar, #FAFAFB)"/><line x1="4" y1="16" x2="20" y2="16"/><circle cx="9" cy="16" r="2" fill="var(--sidebar, #FAFAFB)"/></svg>'
+          );
+        }
+      }
       const iconWrap = newChatBtn?.querySelector('span');
       if (iconWrap && !iconWrap.querySelector('.ag-new-chat-icon')) {
         iconWrap.insertAdjacentHTML(
@@ -925,6 +1253,13 @@
       if (!host?.contains(target) && !isInsidePortal(target)) hidePeek();
     };
     window.addEventListener('click', (event) => {
+      if (event.target.closest?.('[role="menu"] [role="menuitem"], [role="menu"] [role="menuitemradio"], [role="menu"] [role="menuitemcheckbox"]')) {
+        priorityIds.clear();
+        strictStatusReset = true;
+        lastDateGroupsSig = '';
+        setTimeout(() => { syncSidebarDateGroups(); applySidebarPreviews(); }, 120);
+        setTimeout(() => { syncSidebarDateGroups(); applySidebarPreviews(); }, 350);
+      }
       if (host?.hasAttribute('data-ag-sidebar-peek') && event.target.closest?.('.agy-sidebar-row a, [data-testid="new-conversation-button"]')) {
         setTimeout(() => { hidePeek(); syncNavigation(); }, 30);
       }
@@ -955,6 +1290,7 @@
       syncMount();
       syncSidebarHeaderSearch();
       syncSidebarDateGroups();
+      injectPriorityMenuOption();
       applySidebarPreviews();
       requestSidebarPreviews(false);
       syncNavigation();
@@ -978,6 +1314,8 @@
     }, 15_000);
     window.__ag_cleanup_fns.push(() => {
       clearInterval(refresh);
+      clearTimeout(silentSwitchTimer);
+      document.documentElement.classList.remove('ag-silent-menu-switch');
       if (mountRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(mountRaf);
       if (resizeRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(resizeRaf);
       mountRaf = resizeRaf = 0;
@@ -997,10 +1335,19 @@
       topBarEl?.removeAttribute('data-ag-topbar-nav');
       shellEl?.style.removeProperty('--ag-sidebar-width');
       shellEl?.removeAttribute('data-ag-fullscreen');
+      host?.querySelector('.ag-sidebar-brand-bar')?.remove();
+      host?.querySelector('.ag-sidebar-top-actions')?.remove();
       host?.querySelector('.ag-sidebar-inline-search')?.remove();
+      host?.querySelector('.ag-sidebar-view-toggle')?.remove();
+      host?.querySelectorAll('.ag-sliders-icon').forEach((el) => el.remove());
+      host?.querySelectorAll('[data-ag-sliders-btn]').forEach((el) => el.removeAttribute('data-ag-sliders-btn'));
       host?.querySelector('.ag-new-chat-icon')?.remove();
+      document.querySelectorAll('.ag-menu-priority-toggle, .ag-menu-priority-divider').forEach((el) => el.remove());
       host?.querySelectorAll('.ag-sidebar-preview').forEach((el) => el.remove());
       host?.querySelectorAll('[data-ag-has-preview]').forEach((el) => el.removeAttribute('data-ag-has-preview'));
+      host?.querySelectorAll('[data-ag-date-group]').forEach((el) => el.removeAttribute('data-ag-date-group'));
+      host?.querySelectorAll('[data-ag-top-group]').forEach((el) => el.removeAttribute('data-ag-top-group'));
+      priorityIds.clear();
       try { delete window.__ag_render_conversation_previews; } catch { window.__ag_render_conversation_previews = null; }
       toggle?.parentElement?.querySelector('.ag-topbar-new-chat')?.remove();
       host?.removeAttribute('data-ag-sidebar-rail-host');
@@ -1010,6 +1357,7 @@
     });
     renderAccount();
     syncMount();
+    syncSidebarDateGroups();
     applySidebarPreviews();
     requestSidebarPreviews(true);
   }

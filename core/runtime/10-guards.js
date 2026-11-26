@@ -279,3 +279,283 @@
       });
     }
   })();
+
+  (() => {
+    const PENCIL_SVG =
+      '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5Z"/></svg>';
+    const CONFIRM_RE = /^(?:Confirm Undo|确认撤销|Undo to Here|撤销到此处|Confirm|确认)$/i;
+    let editRaf = 0;
+    let editObserver = null;
+    let activeEditorWrap = null;
+    let activeStepEl = null;
+
+    const closeActiveEditor = () => {
+      if (activeStepEl) {
+        try { activeStepEl.removeAttribute('data-ag-editing'); } catch {}
+        activeStepEl = null;
+      }
+      if (activeEditorWrap) {
+        try { activeEditorWrap.remove(); } catch {}
+        activeEditorWrap = null;
+      }
+    };
+
+    const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    const waitForMatch = (finder, timeoutMs) =>
+      new Promise((resolve) => {
+        const immediate = finder();
+        if (immediate) { resolve(immediate); return; }
+        if (typeof MutationObserver !== 'function' || !document.body) {
+          setTimeout(() => resolve(finder()), timeoutMs);
+          return;
+        }
+        let done = false;
+        const finish = (val) => {
+          if (done) return;
+          done = true;
+          clearTimeout(tm);
+          try { obs.disconnect(); } catch {}
+          resolve(val);
+        };
+        const obs = new MutationObserver(() => {
+          const hit = finder();
+          if (hit) finish(hit);
+        });
+        obs.observe(document.body, { childList: true, subtree: true });
+        const tm = setTimeout(() => finish(finder()), timeoutMs);
+      });
+
+    const extractStepText = (stepEl) => {
+      const contentEl = stepEl.querySelector?.('[data-testid="user-message-content"], .agy-user-bubble');
+      return String(contentEl?.innerText ?? contentEl?.textContent ?? '').trim();
+    };
+
+    const findPaneRoot = (stepEl) => {
+      const pane = stepEl?.closest?.('[data-tiling-pane], [data-pane-id]');
+      return pane || document;
+    };
+
+    const findComposerEditor = (root) => {
+      const scoped =
+        root.querySelector?.('[id="antigravity.agentSidePanelInputBox"] [data-lexical-editor="true"], [id="antigravity.agentSidePanelInputBox"] [contenteditable="true"]') ||
+        root.querySelector?.('[data-lexical-editor="true"], [contenteditable="true"]');
+      if (scoped) return scoped;
+      return (
+        document.getElementById('antigravity.agentSidePanelInputBox')?.querySelector?.('[data-lexical-editor="true"], [contenteditable="true"]') ||
+        document.querySelector?.('[data-lexical-editor="true"]') ||
+        null
+      );
+    };
+
+    const fillComposerAndSend = async (root, nextText) => {
+      const editor = findComposerEditor(root);
+      if (!editor) return false;
+      try { editor.focus?.(); } catch {}
+      let inserted = false;
+      try {
+        if (typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
+          const sel = window.getSelection();
+          const range = document.createRange();
+          range.selectNodeContents(editor);
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+        }
+        if (typeof document.execCommand === 'function') {
+          document.execCommand('selectAll', false);
+          inserted = Boolean(document.execCommand('insertText', false, nextText));
+        }
+      } catch {}
+      if (!inserted) {
+        try {
+          if (typeof InputEvent === 'function') {
+            editor.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: nextText, bubbles: true, cancelable: true }));
+          }
+          editor.textContent = nextText;
+          editor.dispatchEvent(new Event('input', { bubbles: true }));
+        } catch {}
+      }
+      await waitMs(60);
+      const sendBtn = await waitForMatch(
+        () =>
+          root.querySelector?.('[data-testid="send-button"]:not(:disabled)') ||
+          document.querySelector?.('[data-testid="send-button"]:not(:disabled)') ||
+          null,
+        300
+      );
+      if (sendBtn && typeof sendBtn.click === 'function') {
+        sendBtn.click();
+        return true;
+      }
+      return false;
+    };
+
+    const openInlineEditor = (stepEl) => {
+      if (!stepEl) return;
+      closeActiveEditor();
+      const origText = extractStepText(stepEl);
+      const paneRoot = findPaneRoot(stepEl);
+
+      const wrap = document.createElement('div');
+      wrap.className = 'ag-msg-inline-editor';
+
+      const textarea = document.createElement('textarea');
+      textarea.className = 'ag-msg-edit-textarea';
+      textarea.setAttribute('aria-label', '编辑消息内容');
+      textarea.value = origText;
+
+      const footer = document.createElement('div');
+      footer.className = 'ag-msg-edit-footer';
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'ag-msg-edit-cancel';
+      cancelBtn.textContent = '取消';
+
+      const sendBtn = document.createElement('button');
+      sendBtn.type = 'button';
+      sendBtn.className = 'ag-msg-edit-send';
+      sendBtn.textContent = '发送';
+
+      const autoResize = () => {
+        if (!textarea.style) return;
+        textarea.style.height = 'auto';
+        const sh = Number(textarea.scrollHeight) || 44;
+        textarea.style.height = `${Math.max(44, Math.min(260, sh))}px`;
+        sendBtn.disabled = !String(textarea.value || '').trim();
+      };
+
+      let submitting = false;
+      const submitEdit = async () => {
+        if (submitting) return;
+        const nextText = String(textarea.value || '').trim();
+        if (!nextText) return;
+        submitting = true;
+        cancelBtn.disabled = true;
+        sendBtn.disabled = true;
+
+        const revertBtn = stepEl.querySelector?.('[data-testid="revert-button"]:not(:disabled)');
+        if (revertBtn && typeof revertBtn.click === 'function') {
+          revertBtn.click();
+          const confirmBtn = await waitForMatch(() => {
+            const dialogs = document.querySelectorAll?.('[role="dialog"]') || [];
+            for (let i = 0; i < dialogs.length; i++) {
+              const btns = dialogs[i].querySelectorAll?.('button') || [];
+              for (let j = 0; j < btns.length; j++) {
+                const txt = String(btns[j].textContent || '').trim();
+                if (CONFIRM_RE.test(txt)) return btns[j];
+              }
+            }
+            return null;
+          }, 450);
+          if (confirmBtn && typeof confirmBtn.click === 'function') {
+            confirmBtn.click();
+            await waitMs(220);
+          }
+        }
+
+        closeActiveEditor();
+        await fillComposerAndSend(paneRoot, nextText);
+      };
+
+      cancelBtn.addEventListener?.('click', closeActiveEditor);
+      sendBtn.addEventListener?.('click', () => { submitEdit(); });
+      textarea.addEventListener?.('input', autoResize);
+      textarea.addEventListener?.('keydown', (e) => {
+        if (!e) return;
+        if (e.key === 'Escape') {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          if (typeof e.stopPropagation === 'function') e.stopPropagation();
+          closeActiveEditor();
+          return;
+        }
+        if ((e.key === 'Enter' && !e.shiftKey && !e.isComposing) || ((e.metaKey || e.ctrlKey) && e.key === 'Enter')) {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          if (typeof e.stopPropagation === 'function') e.stopPropagation();
+          submitEdit();
+        }
+      });
+
+      footer.appendChild(cancelBtn);
+      footer.appendChild(sendBtn);
+      wrap.appendChild(textarea);
+      wrap.appendChild(footer);
+
+      stepEl.setAttribute('data-ag-editing', 'true');
+      stepEl.appendChild(wrap);
+      activeStepEl = stepEl;
+      activeEditorWrap = wrap;
+
+      autoResize();
+      try {
+        textarea.focus?.();
+        const len = textarea.value.length;
+        textarea.setSelectionRange?.(len, len);
+      } catch {}
+    };
+
+    const syncInlineEditButtons = () => {
+      const steps = document.querySelectorAll?.('[class*="group/user-input-step"]') || [];
+      for (let i = 0; i < steps.length; i++) {
+        const step = steps[i];
+        const msgEl = step.querySelector?.('[data-testid="user-message-content"], .agy-user-bubble');
+        if (!msgEl) continue;
+        const revertBtn = step.querySelector?.('[data-testid="revert-button"]');
+        const copyBtn = [...(step.querySelectorAll?.('button') || [])].find((b) => {
+          const lbl = `${b.getAttribute?.('aria-label') || ''} ${b.getAttribute?.('data-ag-orig-aria-label') || ''}`;
+          return /\bCopy\b|复制/i.test(lbl);
+        });
+        const actionBar = copyBtn?.parentElement || revertBtn?.parentElement;
+        if (!actionBar || actionBar.querySelector?.('.ag-msg-edit-btn')) continue;
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'ag-msg-edit-btn';
+        editBtn.setAttribute('aria-label', '编辑消息');
+        editBtn.setAttribute('title', '编辑消息');
+        editBtn.innerHTML = PENCIL_SVG;
+        editBtn.addEventListener?.('click', (e) => {
+          if (typeof e?.preventDefault === 'function') e.preventDefault();
+          if (typeof e?.stopPropagation === 'function') e.stopPropagation();
+          openInlineEditor(step);
+        });
+        if (revertBtn && revertBtn.parentElement === actionBar) {
+          actionBar.insertBefore(editBtn, revertBtn);
+        } else {
+          actionBar.appendChild(editBtn);
+        }
+      }
+    };
+
+    window.__ag_sync_inline_msg_edits = syncInlineEditButtons;
+
+    const scheduleEditSync = () => {
+      if (editRaf) return;
+      if (typeof requestAnimationFrame === 'function') {
+        editRaf = requestAnimationFrame(() => {
+          editRaf = 0;
+          syncInlineEditButtons();
+        });
+      } else {
+        syncInlineEditButtons();
+      }
+    };
+
+    if (typeof MutationObserver === 'function' && document.body) {
+      editObserver = new MutationObserver(scheduleEditSync);
+      editObserver.observe(document.body, { childList: true, subtree: true });
+    }
+    syncInlineEditButtons();
+
+    if (Array.isArray(window.__ag_cleanup_fns)) {
+      window.__ag_cleanup_fns.push(() => {
+        if (editRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(editRaf);
+        editRaf = 0;
+        try { editObserver?.disconnect(); } catch {}
+        editObserver = null;
+        closeActiveEditor();
+        document.querySelectorAll?.('.ag-msg-edit-btn, .ag-msg-inline-editor')?.forEach?.((el) => el.remove?.());
+        try { delete window.__ag_sync_inline_msg_edits; } catch { window.__ag_sync_inline_msg_edits = null; }
+      });
+    }
+  })();

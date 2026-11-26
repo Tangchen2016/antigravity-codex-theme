@@ -170,6 +170,7 @@ async function runInstall() {
   const withoutArg = getArg('--without', getArg('--skip', null));
   const minimalMode = hasFlag('--minimal');
   const withLauncher = hasFlag('--with-launcher');
+  const autoRelaunch = hasFlag('--relaunch');
   const syncUser = hasFlag('--sync-user');
   const defaultTarget = path.join(os.homedir(), '.gemini', 'antigravity', SERVICE_IDS.installDirName);
   const targetDir = path.resolve(getArg('--target-dir', defaultTarget));
@@ -339,11 +340,28 @@ async function runInstall() {
     stdio: 'inherit'
   });
 
-  const postEnv = await detectEnvironment(currentCfg.channel);
-  const live = await inspectLiveWindow(postEnv);
+  let postEnv = await detectEnvironment(currentCfg.channel);
+  let live = await inspectLiveWindow(postEnv);
   const integrity = verifyCoreIntegrity(targetDir);
-  const cdpStatus = live.reachable ? 'ready' : postEnv.cdpStatus;
+  let cdpStatus = live.reachable ? 'ready' : postEnv.cdpStatus;
   const relaunchCmd = `node ${JSON.stringify(path.join(targetDir, 'install.mjs'))} relaunch`;
+
+  if (autoRelaunch && !live.reachable && cdpStatus === 'missing_opt_in_flag') {
+    await relaunchAntigravityWithCdp({
+      channel: currentCfg.channel,
+      force: false,
+      targetDir,
+      detectEnvironment,
+      inspectLiveWindow
+    });
+    spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', realDaemon, '--once'], {
+      stdio: 'inherit'
+    });
+    postEnv = await detectEnvironment(currentCfg.channel);
+    live = await inspectLiveWindow(postEnv);
+    cdpStatus = live.reachable ? 'ready' : postEnv.cdpStatus;
+  }
+
   const remediation = !live.reachable && cdpStatus === 'missing_opt_in_flag' ? relaunchCmd : null;
 
   if (jsonOutput) {
@@ -395,8 +413,13 @@ async function runInstall() {
   if (live.reachable && live.state?.hasStyle) {
     console.log(`  实时注入: ✓ 已挂载到 Antigravity 窗口，立即生效${postEnv.appVersion ? ` (${postEnv.appVersion})` : ''}`);
   } else if (cdpStatus === 'missing_opt_in_flag') {
-    console.log('  实时注入: ⚠ Antigravity 当前未开启调试端口，重启一次后自动生效');
-    console.log(`            可在外部终端运行: ${relaunchCmd}`);
+    console.log('  实时注入: ⚠ Antigravity 当前未开启调试端口，暂未生效');
+    if (process.platform === 'darwin') {
+      console.log('            请按 Cmd+Q 完全退出 Antigravity（勿只点红叉关闭窗口）后重新打开，');
+    } else {
+      console.log('            请完全退出 Antigravity 后重新打开，');
+    }
+    console.log(`            或运行一键重启: ${relaunchCmd}`);
   } else if (live.reachable) {
     console.log('  实时注入: ⚠ 已连接调试端口，等待工作台页面就绪后自动注入');
   } else {

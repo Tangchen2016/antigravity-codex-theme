@@ -593,27 +593,54 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted-foreground, #7A7A80) !important;
   cursor: pointer;
+  flex-shrink: 0;
   transition: background-color 100ms ease, color 100ms ease;
 }
 
 .bg-sidebar .ag-sidebar-inline-search:hover,
 .ag-sidebar-inline-search:hover {
   color: var(--foreground, #0D0D0D) !important;
-  background: var(--sidebar-secondary, #EAEAEB) !important;
+  background: rgba(0, 0, 0, 0.06) !important;
 }
 
 .ag-sidebar-inline-search svg {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   pointer-events: none;
+}
+
+/* Codex Desktop Row 1 brand header: left title + right [toggle, search] */
+.ag-sidebar-brand-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px 2px 10px;
+  min-height: 32px;
+  user-select: none;
+}
+
+.ag-sidebar-brand-title {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #171717;
+  line-height: 22px;
+}
+
+.ag-sidebar-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .ag-floating-tooltip {
@@ -646,22 +673,153 @@
   color: rgba(255, 255, 255, 0.58);
 }
 
-/* Non-destructive Codex date group headers inside Idle attention-sorted list */
+/* Replace native Display Options 3-line glyph with Codex sliders icon on Row 3 */
+[data-ag-sidebar-rail-host] button[data-ag-sliders-btn="true"],
+[data-ag-sidebar-rail-host] [data-testid="sidebar-add-project-button"] {
+  width: 24px !important;
+  height: 24px !important;
+  border-radius: 6px !important;
+}
+
+[data-ag-sidebar-rail-host] button[data-ag-sliders-btn="true"] > svg:not(.ag-sliders-icon) {
+  display: none !important;
+}
+
+[data-ag-sidebar-rail-host] button[data-ag-sliders-btn="true"] > .ag-sliders-icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* Silent portal switch during 1-click view toggle */
+html.ag-silent-menu-switch [data-base-ui-portal] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Codex 1-click Project <-> Status view switcher button */
+.ag-sidebar-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #6B6B70 !important;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ag-sidebar-view-toggle:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: #171717;
+}
+
+.ag-sidebar-view-toggle[data-active="true"] {
+  background: rgba(59, 130, 246, 0.14) !important;
+  color: #2563EB !important;
+}
+
+.ag-sidebar-view-toggle[data-active="true"]:hover {
+  background: rgba(59, 130, 246, 0.22) !important;
+  color: #1D4ED8 !important;
+}
+
+.ag-sidebar-view-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Injected "优先事项部分" checkbox row inside Display Options menu */
+.ag-menu-priority-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.ag-menu-priority-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #171717;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 18px;
+  padding: 6px 10px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ag-menu-priority-toggle:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.ag-menu-priority-toggle .ag-menu-check {
+  font-size: 13px;
+  font-weight: 600;
+  color: #171717;
+  opacity: 0;
+}
+
+.ag-menu-priority-toggle[data-checked="true"] .ag-menu-check {
+  opacity: 1;
+}
+
+/* Hide redundant section header dropdown button ("对话管理 ∨" / "项目管理 ∨") while rendering top group label inline */
+[data-ag-sidebar-rail-host] .group\/section-header:has([data-testid="sidebar-add-project-button"]) > h2 > button {
+  display: none !important;
+}
+
+[data-ag-status-view] .group\/section-header:has([data-testid="sidebar-add-project-button"]) {
+  padding: 6px 8px 6px 12px !important;
+}
+
+[data-ag-status-view] .group\/section-header:has([data-testid="sidebar-add-project-button"]) > h2 {
+  opacity: 1 !important;
+}
+
+[data-ag-status-view] .group\/section-header > h2[data-ag-top-group]::before {
+  content: attr(data-ag-top-group);
+  font-family: var(--font-sans) !important;
+  font-size: 13px !important;
+  font-weight: 450 !important;
+  color: #7A7A80 !important;
+  line-height: 18px !important;
+  letter-spacing: 0 !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Non-destructive Codex priority & date group headers inside Status view */
+[data-ag-status-view] .group\/headerbtn:has(button[data-testid="project-header"][data-project-label="In Progress"][aria-expanded="true"]),
+[data-ag-status-view] .group\/headerbtn:has(button[data-testid="project-header"][data-project-label="Idle"][aria-expanded="true"]) {
+  display: none !important;
+}
+
 .agy-sidebar-row[data-ag-date-group] {
-  margin-top: 28px !important;
+  margin-top: 38px !important;
   position: relative !important;
 }
 
 .agy-sidebar-row[data-ag-date-group]::before {
   content: attr(data-ag-date-group);
   position: absolute;
-  top: -22px;
+  top: -26px;
   left: 12px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ag-sidebar-muted-fg, #8E8E93);
-  line-height: 16px;
-  letter-spacing: -0.005em;
+  font-family: var(--font-sans) !important;
+  font-size: 13px !important;
+  font-weight: 450 !important;
+  color: #7A7A80 !important;
+  line-height: 18px !important;
+  letter-spacing: 0 !important;
+  -webkit-font-smoothing: antialiased;
   pointer-events: none;
   user-select: none;
 }
