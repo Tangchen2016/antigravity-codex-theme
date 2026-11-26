@@ -599,11 +599,11 @@ button, [role="button"], select {
   word-break: break-word !important;
 }
 
-[data-ag-status-view] .agy-sidebar-row .agy-row-status > span[data-screenshot-volatile="true"] {
+.agy-sidebar-row .agy-row-status > span[data-screenshot-volatile="true"] {
   display: none !important;
 }
 
-[data-ag-status-view] .agy-sidebar-row > div.shrink-0.ml-2:not(:has([data-testid="status-loading-spinner"])):not(:has(.agy-row-status svg)) {
+.agy-sidebar-row > div.shrink-0.ml-2:not(:has([data-testid="status-loading-spinner"])):not(:has(.agy-row-status svg)) {
   margin-left: 0 !important;
 }
 
