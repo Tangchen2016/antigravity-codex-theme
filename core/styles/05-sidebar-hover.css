@@ -1,17 +1,17 @@
 /* Keep the shortcuts beside both the pinned and the floating conversation list. */
-[data-testid="sidebar-split"] > [data-ag-sidebar-rail-host] {
+[data-ag-sidebar-rail-host] {
   --ag-rail-width: 48px;
   overflow: visible !important;
   visibility: visible !important;
   z-index: 40;
 }
 
-[data-testid="sidebar-split"] > [data-ag-sidebar-rail-host][data-ag-sidebar-state="collapsed"] {
+[data-ag-sidebar-rail-host][data-ag-sidebar-state="collapsed"] {
   width: var(--ag-rail-width) !important;
   background-color: var(--background, #FFFFFF) !important;
 }
 
-[data-testid="sidebar-split"] > [data-ag-sidebar-rail-host][data-ag-sidebar-state="expanded"] > :first-child {
+[data-ag-sidebar-rail-host][data-ag-sidebar-state="expanded"] > :first-child {
   left: var(--ag-rail-width) !important;
   right: auto !important;
   width: calc(100% - var(--ag-rail-width)) !important;
@@ -23,7 +23,7 @@
   visibility: hidden;
 }
 
-[data-testid="sidebar-split"] > [data-ag-sidebar-rail-host][data-ag-sidebar-state="collapsed"][data-ag-sidebar-peek] > :first-child {
+[data-ag-sidebar-rail-host][data-ag-sidebar-state="collapsed"][data-ag-sidebar-peek] > :first-child {
   left: var(--ag-rail-width) !important;
   right: auto !important;
   max-width: calc(100vw - var(--ag-rail-width) - 12px);
@@ -35,7 +35,7 @@
 }
 
 :is(html[data-ag-theme-mode="dark"] body, body.dark)
-  [data-testid="sidebar-split"] > [data-ag-sidebar-rail-host][data-ag-sidebar-state="collapsed"][data-ag-sidebar-peek] > :first-child {
+  [data-ag-sidebar-rail-host][data-ag-sidebar-state="collapsed"][data-ag-sidebar-peek] > :first-child {
   border-right-color: rgba(255, 255, 255, 0.08);
   box-shadow: 0 8px 24px rgb(0 0 0 / 36%), 0 2px 6px rgb(0 0 0 / 20%);
 }
@@ -857,14 +857,14 @@ html.ag-silent-menu-switch [data-base-ui-portal] {
 
 /* Codex narrowViewportMaxWidth: 714px responsive drawer behavior */
 @media (max-width: 714px) {
-  [data-testid="sidebar-split"] > [data-ag-sidebar-rail-host][data-ag-sidebar-state="expanded"] > :first-child {
+  [data-ag-sidebar-rail-host][data-ag-sidebar-state="expanded"] > :first-child {
     border-right: 1px solid var(--sidebar-border, rgba(0, 0, 0, 0.08));
     box-shadow: 0 4px 20px rgb(0 0 0 / 10%), 0 1px 4px rgb(0 0 0 / 5%);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-testid="sidebar-split"] > [data-ag-sidebar-peek] > :first-child,
+  [data-ag-sidebar-peek] > :first-child,
   .ag-rail-popover {
     animation: none !important;
   }

@@ -9,6 +9,7 @@
     const NAV = '[data-testid="sidebar-navigation-items"]';
     const SETTINGS = '[data-testid="settings-button"]';
     const SEARCH = '[data-testid="sidebar-search-button"]';
+    const SIDEBAR_CONTENT = `${NAV}, [data-testid="new-conversation-button"], [data-testid="conversation-list-sidebar"], ${SETTINGS}`;
     const actions = [
       ['peek', TOGGLE, '对话列表'],
       ['automations', '[data-testid="automations-button"]', '自动化任务'],
@@ -492,7 +493,10 @@
 
     function fillShortcuts() {
       for (const [action, selector, label] of actions) {
-        const target = nativeAction(selector);
+        const target =
+          action === 'peek'
+            ? (nativeAction(selector) || host?.querySelector('[data-testid="conversation-list-sidebar"]'))
+            : nativeAction(selector);
         const button = buttons.get(action) ?? document.createElement('button');
         if (!target) {
           button.hidden = true;
@@ -1074,17 +1078,40 @@
       buttons.get('peek')?.toggleAttribute('data-unread', Boolean(host?.firstElementChild?.querySelector('[data-testid="status-unread-dot"]')));
     }
 
+    const findSidebarHost = () => {
+      const splitHost = document.querySelector(SPLIT)?.firstElementChild;
+      if (splitHost?.querySelector(SIDEBAR_CONTENT)) return splitHost;
+      const anchor = document.querySelector(SIDEBAR_CONTENT);
+      let cur = anchor;
+      while (cur && cur !== document.body && cur !== document.documentElement) {
+        const p = cur.parentElement;
+        if (
+          p &&
+          p.firstElementChild === cur &&
+          p.children.length >= 2 &&
+          (p.classList.contains('flex') || p.matches('.agy-inset-shell > div'))
+        ) {
+          const pr = p.getBoundingClientRect();
+          const cr = cur.getBoundingClientRect();
+          if (pr.width >= Math.max(500, window.innerWidth * 0.7) && cr.height >= window.innerHeight * 0.6) {
+            return cur;
+          }
+        }
+        cur = p;
+      }
+      return null;
+    };
+
     const toggleObserver = new MutationObserver(syncVisibility);
     function syncMount() {
-      if (rail.isConnected && toggle?.isConnected && host?.isConnected && topBarEl?.isConnected &&
-        actions.every(([action]) => buttons.has(action))) {
+      if (rail.isConnected && host?.isConnected && (!toggle || toggle.isConnected) && (!topBarEl || topBarEl.isConnected)) {
         const expectedState = collapsed() ? 'collapsed' : 'expanded';
         if (host.getAttribute('data-ag-sidebar-state') !== expectedState) syncVisibility();
         return;
       }
       const nextToggle = findPrimaryToggle();
-      const nextHost = document.querySelector(SPLIT)?.firstElementChild;
-      if (!nextHost?.firstElementChild?.querySelector(NAV) || !nextToggle) return;
+      const nextHost = findSidebarHost();
+      if (!nextHost) return;
       const nextShell = nextHost.closest('.agy-inset-shell');
       const nextTopBar = nextShell?.querySelector(':scope > div.absolute.left-0.top-0:has([data-testid="sidebar-toggle"])') || null;
       if (host !== nextHost || toggle !== nextToggle || shellEl !== nextShell || topBarEl !== nextTopBar) {
@@ -1118,7 +1145,9 @@
           hostResizeObserver.observe(host);
         }
         toggleObserver.disconnect();
-        toggleObserver.observe(toggle, { attributes: true, attributeFilter: ['aria-expanded'] });
+        if (toggle) {
+          toggleObserver.observe(toggle, { attributes: true, attributeFilter: ['aria-expanded'] });
+        }
       }
       if (rail.parentElement !== host) host.appendChild(rail);
       host.setAttribute('data-ag-sidebar-rail-host', '');

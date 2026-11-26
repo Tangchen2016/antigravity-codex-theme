@@ -89,8 +89,8 @@
       "bytes": 20887
     },
     "runtime/15-sidebar-rail.js": {
-      "sha256": "b41af0db28de951733d573d0a07e99f4dd13dd4bf1d6688f5f52512119db5c39",
-      "bytes": 65985
+      "sha256": "4aa8f51ef4e1a7be89f5f93a37f2ee80ae321d9ac4f2306d9d09d3fc6003cc1f",
+      "bytes": 67071
     },
     "runtime/20-theme-sync.js": {
       "sha256": "641408f26a232a5a207e708b9908c59efab010b8879c0447a8d66438d791e7c9",
@@ -133,8 +133,8 @@
       "bytes": 42329
     },
     "styles/05-sidebar-hover.css": {
-      "sha256": "e4089a3a6a4826eff34d156faae2f0137d951bf3b202a4c8e887eaf266128c08",
-      "bytes": 22314
+      "sha256": "fb8a002de4c031ac250b4d23fbcb48c410d6f47614889ceac8fb67628c63c771",
+      "bytes": 22090
     },
     "styles/10-light-codex.css": {
       "sha256": "4398d8507de0504b196e23e1a505583f7849605d1a129688deb7775fea9e1b62",
