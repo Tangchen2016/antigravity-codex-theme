@@ -43,7 +43,30 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const args = process.argv.slice(2);
-const subcommand = args.find((a) => !a.startsWith('-')) || 'help';
+const KNOWN_SUBCOMMANDS = new Set([
+  'install',
+  'update',
+  'relaunch',
+  'doctor',
+  'verify',
+  'rollback',
+  'uninstall',
+  'sparse-paths',
+  'build-manifest',
+  'pack',
+  'help'
+]);
+let subcommand = 'install';
+if (args.includes('-h') || args.includes('--help')) {
+  subcommand = 'help';
+} else if (args.length === 0 || args[0].startsWith('-')) {
+  subcommand = 'install';
+} else if (KNOWN_SUBCOMMANDS.has(args[0])) {
+  subcommand = args[0];
+} else {
+  console.error(`[ERROR] Unknown subcommand: ${args[0]}. Run with --help for usage.`);
+  process.exit(1);
+}
 const hasFlag = (f) => args.some((a) => a === f || a.startsWith(f + '='));
 function getArg(flag, fallback = null) {
   for (let i = 0; i < args.length; i++) {
@@ -150,6 +173,7 @@ async function runInstall() {
   const syncUser = hasFlag('--sync-user');
   const defaultTarget = path.join(os.homedir(), '.gemini', 'antigravity', SERVICE_IDS.installDirName);
   const targetDir = path.resolve(getArg('--target-dir', defaultTarget));
+  const jsonOutput = hasFlag('--json');
 
   const featureSel = parseFeatureSelection({ onlyArg, withoutArg });
 
@@ -159,7 +183,11 @@ async function runInstall() {
     process.exit(1);
   }
 
-  buildManifest(__dirname);
+  if (path.resolve(__dirname) === targetDir || !verifyCoreIntegrity(__dirname).ok) {
+    try {
+      buildManifest(__dirname);
+    } catch {}
+  }
 
   const srcCore = path.join(__dirname, 'core');
   const srcUser = path.join(__dirname, 'user');
@@ -219,6 +247,8 @@ async function runInstall() {
     }
 
     if (minimalMode && featureSel.explicit) {
+      buildManifest(targetDir);
+    } else if (!verifyCoreIntegrity(targetDir).ok) {
       buildManifest(targetDir);
     }
   }
@@ -311,34 +341,73 @@ async function runInstall() {
 
   const postEnv = await detectEnvironment(currentCfg.channel);
   const live = await inspectLiveWindow(postEnv);
+  const integrity = verifyCoreIntegrity(targetDir);
   const cdpStatus = live.reachable ? 'ready' : postEnv.cdpStatus;
-  const remediation =
-    !live.reachable && cdpStatus === 'missing_opt_in_flag'
-      ? `node ${JSON.stringify(path.join(targetDir, 'install.mjs'))} relaunch`
-      : null;
+  const relaunchCmd = `node ${JSON.stringify(path.join(targetDir, 'install.mjs'))} relaunch`;
+  const remediation = !live.reachable && cdpStatus === 'missing_opt_in_flag' ? relaunchCmd : null;
 
-  console.log(
-    '\n[Install Complete]',
-    JSON.stringify(
-      {
-        ok: true,
-        targetDir,
-        appVersion: postEnv.appVersion,
-        cdpStatus,
-        launcherMode: resolveLauncherMode(postEnv),
-        launcherInfo,
-        remediation,
-        userSynced: syncUser,
-        backupCreated,
-        argvStatus,
-        serviceInfo,
-        config: currentCfg,
-        liveWindow: live
-      },
-      null,
-      2
-    )
-  );
+  if (jsonOutput) {
+    console.log(
+      '\n[Install Complete]',
+      JSON.stringify(
+        {
+          ok: true,
+          targetDir,
+          appVersion: postEnv.appVersion,
+          cdpStatus,
+          launcherMode: resolveLauncherMode(postEnv),
+          launcherInfo,
+          remediation,
+          userSynced: syncUser,
+          backupCreated,
+          argvStatus,
+          serviceInfo,
+          coreIntegrity: {
+            clean: integrity.ok,
+            modifiedFiles: integrity.modified
+          },
+          config: currentCfg,
+          liveWindow: live
+        },
+        null,
+        2
+      )
+    );
+    return;
+  }
+
+  let pkgVersion = '';
+  try {
+    pkgVersion = JSON.parse(fs.readFileSync(path.join(targetDir, 'package.json'), 'utf8')).version || '';
+  } catch {}
+  const enabledModules = Object.entries(currentCfg.modules || {})
+    .filter(([, enabled]) => Boolean(enabled))
+    .map(([key]) => key);
+  const installedCli = `node ${JSON.stringify(path.join(targetDir, 'install.mjs'))}`;
+
+  console.log('');
+  console.log(`antigravity-codex-theme${pkgVersion ? ` v${pkgVersion}` : ''} 安装完成`);
+  console.log(`  部署目录: ${targetDir}`);
+  console.log(`  启用模块: ${enabledModules.join(', ') || '(none)'}`);
+  console.log(`  文件校验: ${integrity.ok ? '✓ 完整 (core/manifest.json)' : `✗ 发现 ${integrity.modified.length} 项差异`}`);
+  console.log(`  后台自启: ✓ 已注册 (${serviceInfo?.platform || process.platform})`);
+
+  if (live.reachable && live.state?.hasStyle) {
+    console.log(`  实时注入: ✓ 已挂载到 Antigravity 窗口，立即生效${postEnv.appVersion ? ` (${postEnv.appVersion})` : ''}`);
+  } else if (cdpStatus === 'missing_opt_in_flag') {
+    console.log('  实时注入: ⚠ Antigravity 当前未开启调试端口，重启一次后自动生效');
+    console.log(`            可在外部终端运行: ${relaunchCmd}`);
+  } else if (live.reachable) {
+    console.log('  实时注入: ⚠ 已连接调试端口，等待工作台页面就绪后自动注入');
+  } else {
+    console.log('  实时注入: ℹ 当前未检测到运行中的 Antigravity，下次启动时将自动加载');
+  }
+
+  console.log('');
+  console.log('  常用操作:');
+  console.log('    • 可视化配置与更新: Antigravity 内打开「设置 → Codex 主题」');
+  console.log(`    • 命令行更新:       ${installedCli} update`);
+  console.log(`    • 卸载恢复原生:     ${installedCli} uninstall`);
 }
 
 async function runRelaunch() {
@@ -548,7 +617,7 @@ switch (subcommand) {
   }
   default:
     console.log(`antigravity-codex-theme CLI Usage:
-  node install.mjs install        [--channel auto|stable|insiders] [--preset codex-pure-white|codex-dark] [--only theme,i18n,metrics,fixes,suggest] [--without <list>] [--minimal] [--with-launcher] [--sync-user]
+  node install.mjs [install]      [--channel auto|stable|insiders] [--preset codex-pure-white|codex-dark] [--only theme,i18n,metrics,fixes,suggest] [--without <list>] [--minimal] [--with-launcher] [--sync-user] [--json]
   node install.mjs update         [--check] [--ref <branch|tag>]
   node install.mjs relaunch       [--channel auto|stable|insiders] [--force]
   node install.mjs doctor         [--channel auto|stable|insiders]
@@ -557,6 +626,7 @@ switch (subcommand) {
   node install.mjs uninstall
   node install.mjs sparse-paths   [--only theme,i18n,metrics,fixes,suggest] [--without <list>] [--json]
   node install.mjs build-manifest
-  node install.mjs pack`);
+  node install.mjs pack
+  node install.mjs --help`);
     break;
 }

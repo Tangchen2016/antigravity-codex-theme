@@ -126,6 +126,8 @@ export function buildDistZip(baseDir) {
     'SKILL.md',
     'README.md',
     'install.mjs',
+    'install.sh',
+    'install.ps1',
     '.gitattributes',
     '.gitignore',
     'core',

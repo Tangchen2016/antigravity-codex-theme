@@ -9,6 +9,8 @@ import {
   extractStepStartMs,
   extractUserStepSig,
   extractStep17Message,
+  extractStep15ReplyText,
+  cleanPreviewSnippet,
   isCancelText
 } from './protobuf.mjs';
 import { readRecentLsRetryInfo } from './ls-log.mjs';
@@ -36,7 +38,18 @@ export function getDbSignature(cascadeId, conversationsDir) {
 export function createMetricsReader({ getDatabaseSync, getConfig }) {
   const metricsCache = new Map();
   const incrementalMetricsMap = new Map();
+  const previewCache = new Map();
   const MAX_METRICS_CACHE_SIZE = 30;
+  const MAX_PREVIEW_CACHE_SIZE = 120;
+
+  function setPreviewCache(dbPath, entry) {
+    if (previewCache.has(dbPath)) previewCache.delete(dbPath);
+    previewCache.set(dbPath, entry);
+    if (previewCache.size > MAX_PREVIEW_CACHE_SIZE) {
+      const oldestKey = previewCache.keys().next().value;
+      if (oldestKey) previewCache.delete(oldestKey);
+    }
+  }
 
   function setMetricsCache(dbPath, entry) {
     if (metricsCache.has(dbPath)) metricsCache.delete(dbPath);
@@ -560,5 +573,54 @@ export function createMetricsReader({ getDatabaseSync, getConfig }) {
     }
   }
 
-  return { parseConversationMetrics };
+  function readConversationPreviews(cascadeIds, conversationsDir) {
+    const out = {};
+    const DatabaseSync = getDatabaseSync();
+    if (!DatabaseSync || !Array.isArray(cascadeIds) || !conversationsDir) return out;
+    const seen = new Set();
+    for (let i = 0; i < cascadeIds.length && seen.size < 50; i++) {
+      const cid = String(cascadeIds[i] || '').trim();
+      if (!/^[0-9a-f-]{36}$/i.test(cid) || seen.has(cid)) continue;
+      seen.add(cid);
+      const dbPath = path.join(conversationsDir, `${cid}.db`);
+      const sig = getDbSignature(cid, conversationsDir);
+      if (!sig) {
+        out[cid] = '';
+        continue;
+      }
+      const cached = previewCache.get(dbPath);
+      if (cached && cached.sig === sig) {
+        out[cid] = cached.preview;
+        continue;
+      }
+      let db;
+      let preview = '';
+      try {
+        db = new DatabaseSync(dbPath, { open: true, readOnly: true });
+        const rows = db
+          .prepare('SELECT step_payload FROM steps WHERE step_type = 15 ORDER BY idx DESC LIMIT 25')
+          .all();
+        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+          const payload = rows[rIdx] && rows[rIdx].step_payload;
+          if (!payload) continue;
+          const rawReply = extractStep15ReplyText(Buffer.from(payload));
+          if (rawReply) {
+            preview = cleanPreviewSnippet(rawReply, 140);
+            if (preview) break;
+          }
+        }
+        setPreviewCache(dbPath, { sig, preview });
+      } catch {
+        preview = cached ? cached.preview : '';
+      } finally {
+        try {
+          db?.close();
+        } catch {}
+      }
+      out[cid] = preview;
+    }
+    return out;
+  }
+
+  return { parseConversationMetrics, readConversationPreviews };
 }

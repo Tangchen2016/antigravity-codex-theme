@@ -126,9 +126,34 @@
 
   function extractPaneCascadeId(box, container, fallbackCid) {
     try {
-      const domEl = container && container.querySelector && container.querySelector('[data-cascade-id]');
-      const domCid = domEl ? String(domEl.getAttribute('data-cascade-id') || '').trim() : '';
-      if (AG_UUID_RE.test(domCid)) return domCid;
+      const hasScopedContainer = Boolean(container && container !== document);
+      const isConvView = Boolean(
+        hasScopedContainer &&
+          ((container.getAttribute && container.getAttribute('data-testid') === 'conversation-view') ||
+            (container.querySelector && container.querySelector('[data-testid="conversation-view"]')))
+      );
+      const splashScope = hasScopedContainer && container.querySelector ? container : document;
+      const hasHomeSplash = Boolean(
+        splashScope &&
+          splashScope.querySelector &&
+          splashScope.querySelector('[data-testid="home-greeting"], [data-testid="home-splash-content"]')
+      );
+      if (hasHomeSplash && !isConvView) return '';
+
+      if (hasScopedContainer && container.querySelectorAll) {
+        const nodes = container.querySelectorAll('[data-cascade-id]');
+        for (let i = 0; i < nodes.length; i++) {
+          const el = nodes[i];
+          if (
+            el.closest &&
+            el.closest('[data-testid="conversation-row-sidebar"], [data-testid="conversation-row-history"]')
+          ) {
+            continue;
+          }
+          const domCid = String(el.getAttribute('data-cascade-id') || '').trim();
+          if (AG_UUID_RE.test(domCid)) return domCid;
+        }
+      }
       if (box) {
         const fk = Object.keys(box).find(
           (k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')

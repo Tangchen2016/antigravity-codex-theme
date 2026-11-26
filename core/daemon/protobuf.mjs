@@ -236,3 +236,42 @@ export function extractStep17Message(row) {
   }
   return cleaned.length > 0 ? cleaned[cleaned.length - 1].slice(0, 200) : '';
 }
+
+export function extractStep15ReplyText(buf) {
+  if (!buf || !buf.length) return '';
+  try {
+    const top = parseProto(Buffer.isBuffer(buf) ? buf : Buffer.from(buf));
+    const f20 = top.get(20);
+    if (!Buffer.isBuffer(f20) || !f20.length) return '';
+    const inner = parseProto(f20);
+    const rawBuf = inner.get(1) || inner.get(8);
+    return Buffer.isBuffer(rawBuf) ? rawBuf.toString('utf8').trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+export function cleanPreviewSnippet(rawText, maxLen = 140) {
+  const s = String(rawText || '').trim();
+  if (!s) return '';
+  let text = s
+    .replace(/```[\s\S]*?```/g, ' [代码] ')
+    .replace(/```[\s\S]*$/g, ' [代码] ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt) => (alt ? alt : ''))
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*(?:[-*+•]|\d+\.)\s+/gm, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/(^|\s)\*([^*\n]+)\*(?=\s|$)/g, '$1$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return '';
+  if (text.length > maxLen) {
+    return text.slice(0, Math.max(1, maxLen - 1)).trimEnd() + '…';
+  }
+  return text;
+}

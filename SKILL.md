@@ -31,16 +31,25 @@ Users can install all features or only the modules they request:
 | Feature ID | Config Keys | Purpose |
 | :--- | :--- | :--- |
 | `theme` | `modules.theme` | Codex pure-white light & charcoal-dark themes (`00-base.css`, `10-light-codex.css`, `20-dark-codex.css`, `20-theme-sync.js`, including Swarm iframe sync) |
-| `i18n` | `modules.i18n` | 1,900+ Chinese UI localization entries (`core/i18n.json`, `60-i18n-engine.js`, preserving English model names & reasoning effort labels) |
-| `metrics` | `modules.metrics`, `modules.sshRemote` | 4-state session status indicator (`会话状态`), L1/L2 expandable usage panels, and per-turn footer stats (main conversation, Side Question pane, and opt-in in-memory SSH Remote telemetry via `sshHosts`) |
-| `fixes` | `modules.deadlockHealer`, `modules.zoomShortcuts` | Settings modal router deadlock fix & `Cmd/Ctrl + -/=/0` zoom shortcuts (`10-guards.js`) |
+| `i18n` | `modules.i18n` | 1,940+ Chinese UI localization entries (`core/i18n.json`, `60-i18n-engine.js`, including split leaf translation and preserving English model names & reasoning effort labels) |
+| `metrics` | `modules.metrics`, `modules.sshRemote` | 4-state session status indicator (`会话状态`), compact circular context ring, L1/L2 expandable usage panels, multi-pane tiling telemetry, and per-turn footer stats (main conversation, Side Question pane, and opt-in in-memory SSH Remote telemetry via `sshHosts`) |
+| `fixes` | `modules.deadlockHealer`, `modules.zoomShortcuts` | 48px sidebar rail & split-arc quota ring, double-Esc stop generation, visible tiling splitters, Settings modal router deadlock fix & `Cmd/Ctrl + -/=/0` zoom shortcuts (`10-guards.js`, `15-sidebar-rail.js`, `05-sidebar-hover.css`) |
 | `suggest` | `modules.promptSuggestions` | Opt-in (default `false`) Claude Code-style Ghost Text + `Tab`/`→` prompt suggestions via persistent background `agy` worker (`prompt-suggest.mjs`, `70-prompt-suggestions.js`, `40-prompt-suggestions.css`) |
 
 ## 3. Standard & Selective Workflows
 
-### Fast Sparse Clone (Recommended for AI Agents — skips `assets/` screenshots & `tests/`)
+### One-Line / `npx` Install (Fastest)
 ```bash
-git clone --depth=1 --filter=blob:none --sparse https://github.com/nkjDSLcvanv/antigravity-codex-theme.git
+# Cross-platform via npx (skips assets/ & tests/ via package.json files)
+npx -y github:Tangchen2016/antigravity-codex-theme --json
+
+# Or macOS / Linux one-liner (pass --json or --only via bash -s --)
+curl -fsSL https://raw.githubusercontent.com/Tangchen2016/antigravity-codex-theme/main/install.sh | bash -s -- --json
+```
+
+### Fast Sparse Clone (Alternative for AI Agents — skips `assets/` screenshots & `tests/`)
+```bash
+git clone --depth=1 --filter=blob:none --sparse https://github.com/Tangchen2016/antigravity-codex-theme.git
 cd antigravity-codex-theme
 git sparse-checkout set core user
 ```
@@ -48,8 +57,8 @@ If the user requests only specific modules without even downloading unused `core
 
 ### Install or Upgrade (auto-migrates older theme daemons cleanly)
 ```bash
-# Install all core features
-node install.mjs install
+# Install all core features (use --json for machine-readable agent output)
+node install.mjs install --json
 
 # Or install only selected modules (e.g., i18n + session status/telemetry without Codex theme)
 node install.mjs install --only i18n,metrics
@@ -65,6 +74,7 @@ Optional flags:
 - `--with-launcher`: (macOS only) optionally create `~/Applications/Antigravity (Codex Theme).app`; by default macOS uses single-icon mode (`single-icon-m2-relay`) with no duplicate app icon
 - `--sync-user`: overwrite `user/*` files from repository defaults
 - `--channel stable|insiders`: restrict to one Antigravity channel
+- `--json`: emit structured JSON output from `install` instead of the human-readable summary
 
 ### Antigravity `2.33.0+` CDP Opt-In Relaunch & Anti-Self-Termination Rule
 Antigravity `2.33.0+` no longer opens `DevToolsActivePort` by default unless launched with `--remote-debugging-port=0`.

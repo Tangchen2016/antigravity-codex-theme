@@ -138,8 +138,44 @@ test('Repository contains zero upstream branding, removed warm presets, or Drive
   assert.deepEqual(violations, []);
 
   const readme = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8');
-  assert.ok(readme.includes('https://github.com/nkjDSLcvanv/antigravity-codex-theme.git'));
+  assert.ok(readme.includes('https://github.com/Tangchen2016/antigravity-codex-theme.git'));
   assert.ok(!readme.includes('<your-username>'));
   assert.ok(!readme.includes('状态灯'));
   assert.ok(!readme.includes('琥珀'));
+});
+
+test('package.json defines bin entry and streamlined files list for npx one-line install', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+  assert.equal(pkg.bin?.['antigravity-codex-theme'], './install.mjs');
+  assert.ok(Array.isArray(pkg.files));
+  for (const required of ['install.mjs', 'core/', 'user/']) {
+    assert.ok(pkg.files.includes(required), `package.json files should include ${required}`);
+  }
+  assert.equal(pkg.files.some((f) => f.startsWith('assets') || f.startsWith('tests')), false);
+});
+
+test('install.sh and install.ps1 point to Tangchen2016/antigravity-codex-theme and pass syntax checks', () => {
+  const shPath = path.join(ROOT_DIR, 'install.sh');
+  const psPath = path.join(ROOT_DIR, 'install.ps1');
+  assert.ok(fs.existsSync(shPath), 'install.sh must exist');
+  assert.ok(fs.existsSync(psPath), 'install.ps1 must exist');
+
+  const shSrc = fs.readFileSync(shPath, 'utf8');
+  const psSrc = fs.readFileSync(psPath, 'utf8');
+  assert.ok(shSrc.includes('Tangchen2016/antigravity-codex-theme'));
+  assert.ok(psSrc.includes('Tangchen2016/antigravity-codex-theme'));
+
+  if (process.platform !== 'win32') {
+    execFileSync('bash', ['-n', shPath], { stdio: 'pipe' });
+  }
+});
+
+test('install.mjs --help exits 0 and documents simplified install', () => {
+  const out = execFileSync(process.execPath, [path.join(ROOT_DIR, 'install.mjs'), '--help'], {
+    encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'pipe']
+  });
+  assert.match(out, /node install\.mjs \[install\]/);
+  assert.match(out, /--json/);
+  assert.match(out, /--help/);
 });

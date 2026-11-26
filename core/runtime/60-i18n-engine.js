@@ -821,6 +821,51 @@
       translateSingleAttr(el, 'aria-label', 'data-ag-orig-aria-label', resolveAttrTranslation);
     }
 
+    function translateSplitLeafElement(el) {
+      if (!el || el.nodeType !== 1) return false;
+      if (el.children && el.children.length > 0) return false;
+      const childNodes = el.childNodes;
+      if (!childNodes || childNodes.length < 2) return false;
+      const textNodes = [];
+      for (let i = 0; i < childNodes.length; i++) {
+        const cn = childNodes[i];
+        if (cn.nodeType === 3) {
+          textNodes.push(cn);
+        } else if (cn.nodeType !== 8) {
+          return false;
+        }
+      }
+      if (textNodes.length < 2) return false;
+      let needsTranslate = false;
+      let combinedOrig = '';
+      for (let i = 0; i < textNodes.length; i++) {
+        const tn = textNodes[i];
+        const cur = tn.nodeValue || '';
+        const rec = origTextMap.get(tn);
+        if (rec && rec.lastVal === cur && rec.ver === PATCH_VERSION) {
+          combinedOrig += rec.origRaw;
+        } else {
+          needsTranslate = true;
+          combinedOrig += rec && rec.lastVal === cur ? rec.origRaw : cur;
+        }
+      }
+      if (!needsTranslate) return true;
+      const nextVal = computeTextTranslation(combinedOrig, el);
+      if (nextVal === null) return false;
+      for (let i = 0; i < textNodes.length; i++) {
+        const tn = textNodes[i];
+        const cur = tn.nodeValue || '';
+        const rec = origTextMap.get(tn);
+        const origRaw = rec && rec.lastVal === cur ? rec.origRaw : cur;
+        const val = i === 0 ? nextVal : '';
+        origTextMap.set(tn, { origRaw, lastVal: val, ver: PATCH_VERSION });
+        if (cur !== val) {
+          tn.nodeValue = val;
+        }
+      }
+      return true;
+    }
+
     const walkerFilter = {
       acceptNode(node) {
         if (node.nodeType === 1) {
@@ -843,6 +888,9 @@
           ) {
             translateElementAttrs(node);
           }
+          if (translateSplitLeafElement(node)) {
+            return NodeFilter.FILTER_REJECT;
+          }
           return NodeFilter.FILTER_SKIP;
         }
         return NodeFilter.FILTER_ACCEPT;
@@ -853,6 +901,7 @@
       if (!root) return;
       if (root.nodeType === 3) {
         if (root.parentElement && !isExcludedElement(root.parentElement)) {
+          if (translateSplitLeafElement(root.parentElement)) return;
           translateTextNode(root);
         }
         return;
@@ -874,6 +923,10 @@
         (root.hasAttribute('title') || root.hasAttribute('aria-label') || root.hasAttribute('placeholder'))
       ) {
         translateElementAttrs(root);
+      }
+
+      if (translateSplitLeafElement(root)) {
+        return;
       }
 
       const walker = document.createTreeWalker(

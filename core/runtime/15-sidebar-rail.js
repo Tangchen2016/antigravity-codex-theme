@@ -67,6 +67,104 @@
     let resizeRaf = 0;
     let floatingTip = null;
     let floatingTipTimer = null;
+    const previewMap = new Map();
+    let lastRequestedIdsSig = '';
+
+    const isInsidePortal = (target) =>
+      Boolean(target?.closest?.('[role="menu"], [role="listbox"], [role="dialog"], [data-base-ui-portal]'));
+
+    const isSidebarPortalMenuOpen = () => {
+      try {
+        const menus = document.querySelectorAll('[role="menu"], [role="listbox"]');
+        for (let i = 0; i < menus.length; i++) {
+          const r = menus[i].getBoundingClientRect();
+          if (r && r.width > 0 && r.height > 0) return true;
+        }
+      } catch {}
+      return false;
+    };
+
+    const STATUS_GROUP_HEADER_RE = /^(?:进行中|空闲|需要关注|待处理|已归档|运行中|In Progress|Idle|Needs Attention|Archived|Running|Waiting|Active)$/i;
+
+    const isStatusGroupedView = () => {
+      if (!host) return false;
+      const headers = [...host.querySelectorAll('[data-testid="project-header"]')];
+      return headers.length > 0 && headers.some((h) => STATUS_GROUP_HEADER_RE.test((h.textContent || '').trim()));
+    };
+
+    const applySidebarPreviews = () => {
+      if (!host) return;
+      const statusView = isStatusGroupedView();
+      host.toggleAttribute('data-ag-status-view', statusView);
+      const rows = host.querySelectorAll('.agy-sidebar-row[data-cascade-id]');
+      if (!statusView) {
+        for (let i = 0; i < rows.length; i++) {
+          const row = rows[i];
+          row.querySelector('.ag-sidebar-preview')?.remove();
+          if (row.hasAttribute('data-ag-has-preview')) {
+            row.removeAttribute('data-ag-has-preview');
+          }
+        }
+        return;
+      }
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const cid = row.getAttribute('data-cascade-id') || '';
+        const text = cid ? (previewMap.get(cid) || '') : '';
+        const col = row.querySelector(':scope > div.grow > div.flex-col');
+        if (!col) continue;
+        const existing = col.querySelector(':scope > .ag-sidebar-preview');
+        if (text) {
+          let previewEl = existing;
+          if (!previewEl) {
+            previewEl = document.createElement('div');
+            previewEl.className = 'ag-sidebar-preview';
+            col.appendChild(previewEl);
+          }
+          if (previewEl.textContent !== text) {
+            previewEl.textContent = text;
+          }
+          if (row.getAttribute('data-ag-has-preview') !== 'true') {
+            row.setAttribute('data-ag-has-preview', 'true');
+          }
+        } else {
+          if (existing) existing.remove();
+          if (row.hasAttribute('data-ag-has-preview')) {
+            row.removeAttribute('data-ag-has-preview');
+          }
+        }
+      }
+    };
+
+    const requestSidebarPreviews = (force = false) => {
+      if (!host || (collapsed() && !host.hasAttribute('data-ag-sidebar-peek'))) return;
+      if (!isStatusGroupedView()) return;
+      if (typeof window.__agRequestConversationPreviews !== 'function') return;
+      const rows = host.querySelectorAll('[data-testid="conversation-row-sidebar"][data-cascade-id]');
+      const ids = [];
+      const seen = new Set();
+      for (let i = 0; i < rows.length && ids.length < 50; i++) {
+        const cid = String(rows[i].getAttribute('data-cascade-id') || '').trim();
+        if (!cid || seen.has(cid)) continue;
+        seen.add(cid);
+        ids.push(cid);
+      }
+      if (ids.length === 0) return;
+      const sig = ids.join(',');
+      if (!force && sig === lastRequestedIdsSig) return;
+      lastRequestedIdsSig = sig;
+      try {
+        window.__agRequestConversationPreviews(JSON.stringify(ids));
+      } catch {}
+    };
+
+    window.__ag_render_conversation_previews = (map) => {
+      if (!map || typeof map !== 'object') return;
+      for (const [cid, txt] of Object.entries(map)) {
+        if (typeof txt === 'string') previewMap.set(cid, txt);
+      }
+      applySidebarPreviews();
+    };
 
     function hideFloatingTip() {
       clearTimeout(floatingTipTimer);
@@ -372,6 +470,8 @@
       peekPinned = pinned;
       host?.setAttribute('data-ag-sidebar-peek', '');
       buttons.get('peek')?.setAttribute('aria-expanded', 'true');
+      applySidebarPreviews();
+      requestSidebarPreviews(true);
     }
 
     const CODEX_RAIL_ICONS = {
@@ -795,7 +895,11 @@
       const onEdge = rail.contains(event.target) && event.clientX - rail.getBoundingClientRect().left <= 8;
       const hovering = Boolean(onPeekButton || onEdge);
       if (host.hasAttribute('data-ag-sidebar-peek')) {
-        const inside = rail.contains(event.target) || host.firstElementChild.contains(event.target);
+        const inside =
+          rail.contains(event.target) ||
+          host.firstElementChild.contains(event.target) ||
+          isInsidePortal(event.target) ||
+          isSidebarPortalMenuOpen();
         if (inside) {
           clearTimeout(hideTimer);
           hideTimer = null;
@@ -813,12 +917,12 @@
       }
     }, options);
     document.addEventListener('pointerleave', () => {
-      if (!peekPinned) hidePeek();
+      if (!peekPinned && !isSidebarPortalMenuOpen()) hidePeek();
     }, options);
     const handleOutsidePress = (event) => {
       const target = event.target;
       if (view && !popover.contains(target) && !usage.contains(target) && !profile.contains(target)) closePopover();
-      if (!host?.contains(target)) hidePeek();
+      if (!host?.contains(target) && !isInsidePortal(target)) hidePeek();
     };
     window.addEventListener('click', (event) => {
       if (host?.hasAttribute('data-ag-sidebar-peek') && event.target.closest?.('.agy-sidebar-row a, [data-testid="new-conversation-button"]')) {
@@ -851,6 +955,8 @@
       syncMount();
       syncSidebarHeaderSearch();
       syncSidebarDateGroups();
+      applySidebarPreviews();
+      requestSidebarPreviews(false);
       syncNavigation();
       const nextPool = detectActiveModelPool();
       if (nextPool !== lastModelPool) renderAccount();
@@ -865,7 +971,10 @@
     });
     mountObserver.observe(document.body, { childList: true, subtree: true });
     const refresh = setInterval(() => {
-      if (rail.isConnected && !document.hidden) accountUsage.request();
+      if (rail.isConnected && !document.hidden) {
+        accountUsage.request();
+        requestSidebarPreviews(true);
+      }
     }, 15_000);
     window.__ag_cleanup_fns.push(() => {
       clearInterval(refresh);
@@ -890,11 +999,17 @@
       shellEl?.removeAttribute('data-ag-fullscreen');
       host?.querySelector('.ag-sidebar-inline-search')?.remove();
       host?.querySelector('.ag-new-chat-icon')?.remove();
+      host?.querySelectorAll('.ag-sidebar-preview').forEach((el) => el.remove());
+      host?.querySelectorAll('[data-ag-has-preview]').forEach((el) => el.removeAttribute('data-ag-has-preview'));
+      try { delete window.__ag_render_conversation_previews; } catch { window.__ag_render_conversation_previews = null; }
       toggle?.parentElement?.querySelector('.ag-topbar-new-chat')?.remove();
       host?.removeAttribute('data-ag-sidebar-rail-host');
       host?.removeAttribute('data-ag-sidebar-state');
+      host?.removeAttribute('data-ag-status-view');
       rail.remove();
     });
     renderAccount();
     syncMount();
+    applySidebarPreviews();
+    requestSidebarPreviews(true);
   }

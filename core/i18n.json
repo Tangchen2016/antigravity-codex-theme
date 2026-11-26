@@ -1935,5 +1935,10 @@
   "Search by name or username": "按名称或用户名搜索",
   "Ignore events triggered by the automation owner to avoid self-trigger loops.": "忽略由自动化任务所有者触发的事件，以避免自触发循环。",
   "Matches this automation's active identity.": "匹配此自动化任务的当前身份。",
-  "No plugin loads from this folder.": "该文件夹下未加载任何插件。"
+  "No plugin loads from this folder.": "该文件夹下未加载任何插件。",
+  "No automations yet": "暂无自动化任务",
+  "Create with Prompt": "用提示词创建",
+  "Add automation": "新建自动化任务",
+  "New": "新建",
+  "Status": "状态"
 }

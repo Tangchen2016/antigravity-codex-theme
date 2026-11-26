@@ -153,6 +153,14 @@ body[data-agy-theme][data-newux-theme="onyx"].dark .surface-composer > .surface-
   color: #FFFFFF !important;
 }
 
+:is(html[data-ag-theme-mode="dark"] body, body.dark) .agy-sidebar-row[data-ag-has-preview="true"] > div.grow > div.flex-col > div:first-child span.truncate {
+  color: #F4F4F5 !important;
+}
+
+:is(html[data-ag-theme-mode="dark"] body, body.dark) .ag-sidebar-preview {
+  color: #9A9AA0 !important;
+}
+
 :is(html[data-ag-theme-mode="dark"] body, body.dark) :is(.bg-sidebar a[class*="border"], .bg-sidebar button[class*="border"], a[class*="inline-flex items-center"][class*="border"]) {
   border-color: rgba(255, 255, 255, 0.10) !important;
 }

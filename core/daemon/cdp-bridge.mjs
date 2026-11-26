@@ -20,8 +20,8 @@ import { ROOT_DIR } from './paths.mjs';
 import { createCdpRelaunchController } from './cdp-relaunch.mjs';
 
 export const ALLOWED_EXTERNAL_LINKS = Object.freeze({
-  github: 'https://github.com/nkjDSLcvanv/antigravity-codex-theme',
-  feedback: 'https://x.com/shehxuhxjx66088/status/2124698149742883293?a=EQtEZD2AMCGaj9bBRIo&s=20'
+  github: 'https://github.com/Tangchen2016/antigravity-codex-theme',
+  feedback: 'https://github.com/Tangchen2016/antigravity-codex-theme/issues'
 });
 
 export function openAllowlistedExternalLink(key, { execFileFn = execFile, platform = process.platform } = {}) {
@@ -712,6 +712,7 @@ export function createCdpManager({
           );
           if (!isSwarmIframe) {
             await send('Runtime.addBinding', { name: '__agRequestMetrics' });
+            await send('Runtime.addBinding', { name: '__agRequestConversationPreviews' });
             await send('Runtime.addBinding', { name: '__agRequestAccountQuota' });
             await send('Runtime.addBinding', { name: '__agSyncHostThemeMode' });
             await send('Runtime.addBinding', { name: '__agRequestPromptSuggestion' });
@@ -762,6 +763,35 @@ export function createCdpManager({
                   if (prev) pushedSessions.set(cid, { hash: '', pendingActive: prev.pendingActive });
                 }
                 syncMetricsForSession(true);
+              }
+              return;
+            }
+            if (msg.method === 'Runtime.bindingCalled' && msg.params?.name === '__agRequestConversationPreviews') {
+              const { activeConfig } = bundleCtrl.getState();
+              if (isSwarmIframe || !hostConfirmed || !hasSqlite() || !activeConfig.enabled || !activeConfig.modules.deadlockHealer) {
+                return;
+              }
+              let rawList = [];
+              try {
+                const parsed = JSON.parse(String(msg.params.payload || '[]'));
+                if (Array.isArray(parsed)) rawList = parsed;
+              } catch {
+                rawList = String(msg.params.payload || '').split(/[\s,]+/);
+              }
+              const ids = [];
+              for (const item of rawList) {
+                const s = String(item || '').trim();
+                if (/^[0-9a-f-]{36}$/i.test(s) && !ids.includes(s)) {
+                  ids.push(s);
+                  if (ids.length >= 50) break;
+                }
+              }
+              if (ids.length > 0 && typeof metricsReader.readConversationPreviews === 'function') {
+                const previews = metricsReader.readConversationPreviews(ids, endpoint.conversationsDir);
+                void send('Runtime.evaluate', {
+                  expression: `window.__ag_render_conversation_previews?.(${JSON.stringify(previews)})`,
+                  returnByValue: false
+                }).catch(() => {});
               }
               return;
             }

@@ -65,7 +65,7 @@ const metricsReader = sqliteMetricsMod
       getDatabaseSync: () => DatabaseSync,
       getConfig: () => bundleCtrl.getState().activeConfig
     })
-  : { parseConversationMetrics: () => null };
+  : { parseConversationMetrics: () => null, readConversationPreviews: () => ({}) };
 
 const promptSuggester = promptSuggestMod
   ? promptSuggestMod.createPromptSuggestionEngine({

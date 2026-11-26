@@ -20,6 +20,13 @@ const {
 } = await import('../core/daemon.mjs');
 
 const {
+  extractStep15ReplyText,
+  cleanPreviewSnippet
+} = await import('../core/daemon/protobuf.mjs');
+
+const { createMetricsReader } = await import('../core/daemon/sqlite-metrics.mjs');
+
+const {
   fmtTok,
   computeSegPcts,
   buildInlineTelemetryHtml,
@@ -221,4 +228,51 @@ test('computeSegPcts & buildTurnSummaries compute balanced bar percentages and t
   assert.equal(turns[0].cacheRate, '90.0%');
   assert.equal(fmtTok(1500), '1.5k');
   assert.equal(fmtTok(1500000), '1.50M');
+});
+
+test('extractStep15ReplyText, cleanPreviewSnippet, and readConversationPreviews extract latest clean assistant preview with mtime cache', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-preview-db-'));
+  const cid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const dbPath = path.join(tmpDir, `${cid}.db`);
+
+  try {
+    const rawMd = '### 修复结果\n- **已解决** [详情](https://example.com) 中的 `timeout` 问题\n```js\nconsole.log(1);\n```\n可以继续验证。';
+    const step15Payload = fieldBytes(20, fieldBytes(1, rawMd));
+    assert.equal(extractStep15ReplyText(step15Payload), rawMd);
+
+    const cleaned = cleanPreviewSnippet(rawMd, 140);
+    assert.equal(cleaned, '修复结果 已解决 详情 中的 timeout 问题 [代码] 可以继续验证。');
+    assert.equal(cleanPreviewSnippet('一'.repeat(200), 20).length, 20);
+    assert.ok(cleanPreviewSnippet('一'.repeat(200), 20).endsWith('…'));
+
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)');
+    const stmt = db.prepare('INSERT INTO steps (idx, step_type, step_payload) VALUES (?, ?, ?)');
+    stmt.run(1, 15, fieldBytes(20, fieldBytes(1, '更早的一条回复')));
+    stmt.run(2, 15, step15Payload);
+    // Latest step_type=15 is empty / metadata-only (e.g. tool call); reader must fall back to idx=2
+    stmt.run(3, 15, fieldBytes(1, 'tool-only'));
+    db.close();
+
+    let openCount = 0;
+    const WrappedDb = class extends DatabaseSync {
+      constructor(...args) {
+        openCount += 1;
+        super(...args);
+      }
+    };
+    const reader = createMetricsReader({ getDatabaseSync: () => WrappedDb, getConfig: () => ({}) });
+
+    const first = reader.readConversationPreviews([cid, 'invalid-id'], tmpDir);
+    assert.equal(first[cid], cleaned);
+    assert.equal(first['invalid-id'], undefined);
+    assert.equal(openCount, 1);
+
+    const second = reader.readConversationPreviews([cid], tmpDir);
+    assert.equal(second[cid], cleaned);
+    assert.equal(openCount, 1, 'Unchanged DB mtime/size must hit previewCache without reopening SQLite');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

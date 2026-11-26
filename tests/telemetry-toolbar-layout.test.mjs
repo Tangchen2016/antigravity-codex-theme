@@ -654,3 +654,35 @@ test('Native multi-pane tiling split mounts independent metrics pills and watche
   assert.ok(env.doc.getElementById('ag-live-metrics-pill'));
   assert.equal(env.doc.getElementById('ag-tile-metrics-pill-pane-2'), null);
 });
+
+test('New-chat home splash ignores sidebar row data-cascade-id and watches zero conversations', () => {
+  const staleCid = '99999999-9999-4999-8999-999999999999';
+  const dom = buildComposerDom({ withExplicitFooter: true });
+  const rootBody = new FakeElement('BODY');
+  rootBody._isRoot = true;
+
+  const sidebarRow = new FakeElement('DIV', {
+    attrs: { 'data-testid': 'conversation-row-sidebar', 'data-cascade-id': staleCid }
+  });
+  const homeSplash = new FakeElement('DIV', {
+    attrs: { 'data-testid': 'home-greeting' }
+  });
+  rootBody.appendChild(sidebarRow);
+  rootBody.appendChild(homeSplash);
+  rootBody.appendChild(dom.inputBox);
+
+  const env = mountTelemetryBundle(
+    {
+      body: rootBody,
+      cid: '',
+      inputBox: dom.inputBox,
+      footer: dom.footer,
+      card: dom.card
+    },
+    { telemetryLayout: 'compact' }
+  );
+  env.win.location.pathname = '/';
+  env.win.__ag_on_route_change();
+
+  assert.deepEqual([...env.win.__ag_get_watched_cascade_ids()], []);
+});
