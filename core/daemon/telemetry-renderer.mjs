@@ -98,20 +98,11 @@ export function buildInlineTelemetryHtml({
     );
   }
 
-  const cacheVal = telemetryCacheMode === 'step' ? lastCacheRate : sessionCacheRate;
-  const compactCtxHtml = compactedPending
-    ? '<span class="ag-ctx-compacted">Ctx 已压缩</span>'
-    : `<span>Ctx <span class="${ctxClass}">${ctxPct}%</span></span>`;
-
+  const safePct = Math.max(0, Math.min(100, Math.round(Number(ctxPct) || 0)));
+  const ringTone = compactedPending ? 'ag-ctx-compacted' : (ctxClass || '');
   return (
     statusDotHtml +
-    [
-      `<span>${Math.round(displayTps)} tok/s</span>`,
-      '<span class="ag-sep">·</span>',
-      compactCtxHtml,
-      '<span class="ag-sep">·</span>',
-      `<span>Cache ${cacheVal}%</span>`
-    ].join('')
+    `<span class="ag-ctx-ring-wrap${ringTone ? ' ' + ringTone : ''}" data-ctx-pct="${safePct}" aria-label="上下文 ${safePct}%"><svg class="ag-ctx-ring-svg" viewBox="0 0 18 18" aria-hidden="true"><circle class="ag-ctx-ring-track" cx="9" cy="9" r="6.5" fill="none" stroke-width="2"/><circle class="ag-ctx-ring-fill" cx="9" cy="9" r="6.5" fill="none" stroke-width="2" stroke-linecap="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${100 - safePct}" transform="rotate(-90 9 9)"/></svg></span>`
   );
 }
 
@@ -347,6 +338,7 @@ export function buildMetricsTooltipHtml({
           </span>
         </div>
       </div>
+      <section class="ag-tt-quota" aria-label="账号模型用量"></section>
     </div>
     <div class="ag-tt-footer">
       <span class="ag-tt-footer-summary">${userStepsCount} 轮 · ${validCount} 次 · 耗时 ${last.totDur.toFixed(2)}s</span>

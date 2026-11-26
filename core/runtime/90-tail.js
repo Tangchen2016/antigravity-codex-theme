@@ -34,6 +34,12 @@
   }
 
   function finishDomMount() {
+    if (typeof mountSidebarRail === 'function') {
+      mountSidebarRail();
+    }
+    if (typeof mountCodexModelPicker === 'function') {
+      mountCodexModelPicker();
+    }
     if (MODULES.theme !== false && typeof syncThemePreset === 'function') {
       syncThemePreset();
       if (window.__ag_theme_mode_observer && document.body) {

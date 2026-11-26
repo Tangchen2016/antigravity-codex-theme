@@ -373,6 +373,7 @@ export function createBundleController({ safeMode = false, cliChannel = null, ha
 
     const activeStyleFiles = styleFiles.filter((filePath) => {
       const base = path.basename(filePath);
+      if (base === '05-sidebar-hover.css') return Boolean(modules.deadlockHealer);
       if (base === '30-telemetry.css') return Boolean(modules.metrics);
       if (base === '40-prompt-suggestions.css') return Boolean(modules.promptSuggestions);
       if (base === '45-settings-ui.css') return Boolean(enabled);

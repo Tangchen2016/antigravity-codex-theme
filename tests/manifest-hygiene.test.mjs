@@ -60,9 +60,9 @@ test('Assembled runtime JS and CSS parts pass syntax validation and define Codex
     .map((f) => fs.readFileSync(path.join(runtimeDir, f), 'utf8'))
     .join('\n');
 
-  assert.ok(css.includes('#2B7FFF'));
-  assert.ok(css.includes('#181818'));
-  assert.ok(css.includes('#363636'));
+  assert.ok(css.includes('#0275FF'));
+  assert.ok(css.includes('#1B1B1E'));
+  assert.ok(css.includes('#242428'));
   assert.ok(css.includes('.ag-dot-slow'));
   assert.ok(
     /\[data-testid="cascade-system-message-toolbar"\]\s*>\s*div:last-child[\s\S]*?justify-content:\s*flex-end/i.test(css),

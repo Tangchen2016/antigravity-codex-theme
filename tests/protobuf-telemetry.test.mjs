@@ -161,9 +161,10 @@ test('buildInlineTelemetryHtml renders Codex compact layout by default and detai
     lastCacheRate: '98.9',
     sessionCacheRate: '90.7'
   });
-  assert.ok(compactHtml.includes('220 tok/s'));
-  assert.ok(compactHtml.includes('Ctx <span class="ag-ctx-warn">45%</span>'));
-  assert.ok(compactHtml.includes('Cache 90.7%'));
+  assert.ok(compactHtml.includes('ag-ctx-ring-wrap'));
+  assert.ok(compactHtml.includes('data-ctx-pct="45"'));
+  assert.ok(compactHtml.includes('ag-ctx-warn'));
+  assert.ok(compactHtml.includes('stroke-dashoffset="55"'));
   assert.ok(!compactHtml.includes('TTFT'));
 
   const detailedHtml = buildInlineTelemetryHtml({

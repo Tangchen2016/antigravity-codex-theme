@@ -31,6 +31,38 @@
   const AG_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const metricsByCid = (window.__ag_metrics_by_cid = {});
   const paneStates = (window.__ag_pane_states = {});
+  function syncTooltipQuota(tt) {
+    const section = tt?.querySelector('.ag-tt-quota');
+    if (!section || tt.getAttribute('data-expanded') !== '1' || tt.getAttribute('data-visible') !== '1') return;
+
+    window.__ag_account_usage?.request();
+    const quotaRows = window.__ag_account_usage?.current?.rows ?? null;
+
+    const state = JSON.stringify(quotaRows);
+    if (section.getAttribute('data-ag-quota') === state) return;
+    section.setAttribute('data-ag-quota', state);
+    section.innerHTML = '<div class="ag-tt-sec-hdr">账号模型用量</div>';
+    const grid = document.createElement('div');
+    grid.className = 'ag-tt-quota-grid';
+    section.appendChild(grid);
+    if (!quotaRows?.length) {
+      grid.textContent = quotaRows ? '暂未获取额度' : '正在读取额度…';
+      return;
+    }
+    for (const { label, remaining, resetAt } of quotaRows) {
+      const row = document.createElement('div');
+      row.innerHTML = '<div class="ag-tt-bar-top"><span class="ag-tt-bar-name"></span><strong></strong></div>' +
+        '<div class="ag-tt-track" aria-hidden="true"><div class="ag-tt-seg ag-tt-c-brand"></div></div>' +
+        '<div class="ag-tt-quota-reset"></div>';
+      row.querySelector('.ag-tt-bar-name').textContent = label;
+      row.querySelector('strong').textContent = '已用 ' + (100 - remaining) + '%';
+      row.querySelector('.ag-tt-seg').style.width = (100 - remaining) + '%';
+      const reset = row.querySelector('.ag-tt-quota-reset');
+      if (Number.isFinite(resetAt)) reset.textContent = quotaResetFormat.format(resetAt) + ' 重置';
+      else reset.hidden = true;
+      grid.appendChild(row);
+    }
+  }
 
   function getOrCreatePaneState(key) {
     if (!paneStates[key]) {
@@ -221,6 +253,8 @@
     if (!tt && document.body) {
       tt = document.createElement('div');
       tt.id = 'ag-live-metrics-tooltip';
+      tt.setAttribute('role', 'region');
+      tt.setAttribute('aria-label', '会话与账号用量');
       document.body.appendChild(tt);
       tt.addEventListener('mouseenter', () => {
         if (window.__ag_tt_hide_timer) {
@@ -248,19 +282,24 @@
         if (!btn) return;
         e.preventDefault();
         e.stopPropagation();
-        const expanded = tt.getAttribute('data-expanded') === '1';
-        if (expanded) {
-          tt.removeAttribute('data-expanded');
-        } else {
-          tt.setAttribute('data-expanded', '1');
-        }
         const ownerKey = window.__ag_tt_owner_pane || 'main';
         const ownerPane = getPaneByKey(ownerKey);
         const pill = document.getElementById(ownerKey === 'side' ? 'ag-side-metrics-pill' : 'ag-live-metrics-pill');
-        if (pill) positionMetricsTooltip(pill, tt, ownerPane ? ownerPane.inputBox : null);
+        if (document.activeElement === btn) pill?.focus();
+        pinMetricsTooltip(tt, pill, ownerPane?.inputBox);
       });
     }
     return tt;
+  }
+
+  function pinMetricsTooltip(tt, pill, inputBox) {
+    window.__ag_tt_pinned = true;
+    window.__ag_tt_hover_opened_at = 0;
+    tt.setAttribute('data-expanded', '1');
+    tt.setAttribute('data-visible', '1');
+    pill?.setAttribute('aria-expanded', 'true');
+    syncTooltipQuota(tt);
+    positionMetricsTooltip(pill, tt, inputBox);
   }
 
   function hydrateTooltipForPane(paneKey) {
@@ -391,10 +430,14 @@
 
     let pill = document.getElementById(pillId);
     if (!pill) {
-      pill = document.createElement('div');
+      pill = document.createElement('button');
+      pill.type = 'button';
       pill.id = pillId;
       pill.className = 'ag-live-metrics-pill';
       pill.setAttribute('data-ag-pane', paneKey);
+      pill.setAttribute('aria-label', '会话与账号用量');
+      pill.setAttribute('aria-controls', 'ag-live-metrics-tooltip');
+      pill.setAttribute('aria-expanded', 'false');
       const textSpanId = paneKey === 'main' ? ' id="ag-live-metrics-text"' : '';
       pill.innerHTML = '<span' + textSpanId + ' class="ag-live-metrics-text"><span class="ag-ctx-pending-dot ag-dot-idle"></span></span>';
       const cachedM = cid ? metricsByCid[cid] : null;
@@ -442,6 +485,10 @@
         }, 180);
       });
 
+      pill.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+      });
+
       pill.addEventListener('click', (e) => {
         e.stopPropagation();
         if (window.__ag_tt_show_timer) {
@@ -452,35 +499,14 @@
           clearTimeout(window.__ag_tt_hide_timer);
           window.__ag_tt_hide_timer = null;
         }
-        const prevOwner = window.__ag_tt_owner_pane || '';
+        if (window.__ag_tt_pinned && window.__ag_tt_owner_pane === paneKey) {
+          _closeMetricsTooltip();
+          return;
+        }
+        if (window.__ag_tt_pinned) _closeMetricsTooltip();
         const res = hydrateTooltipForPane(paneKey);
         if (!res || !res.tt || !res.tt.innerHTML.trim()) return;
-        const tt = res.tt;
-        const isVisible = tt.getAttribute('data-visible') === '1';
-        const isExpanded = tt.getAttribute('data-expanded') === '1';
-        const switchedOwner = prevOwner && prevOwner !== paneKey;
-
-        if (!isVisible || !window.__ag_tt_pinned || switchedOwner) {
-          // 1st click (or switching from the other pane): open & pin L1 summary panel
-          tt.removeAttribute('data-expanded');
-          tt.setAttribute('data-visible', '1');
-          window.__ag_tt_pinned = true;
-          window.__ag_tt_hover_opened_at = 0;
-        } else if (!isExpanded) {
-          // 2nd click: expand L2 detail breakdown
-          tt.setAttribute('data-expanded', '1');
-          tt.setAttribute('data-visible', '1');
-          window.__ag_tt_pinned = true;
-        } else {
-          // 3rd click: close panel
-          tt.removeAttribute('data-expanded');
-          tt.removeAttribute('data-visible');
-          window.__ag_tt_pinned = false;
-          window.__ag_tt_hover_opened_at = 0;
-        }
-        if (tt.getAttribute('data-visible') === '1') {
-          positionMetricsTooltip(pill, tt, res.pane ? res.pane.inputBox : inputBox);
-        }
+        pinMetricsTooltip(res.tt, pill, res.pane?.inputBox || inputBox);
       });
     }
 
@@ -496,7 +522,10 @@
       if (ch === pill || isMetricsPillEl(ch)) continue;
       leftUsed += Math.ceil(ch.getBoundingClientRect().width || 0);
     }
-    const rightUsed = Math.ceil(rightGroup.getBoundingClientRect().width || 0);
+    // A wide composer lays out these controls directly in the footer grid.
+    const rightUsed = window.getComputedStyle(rightGroup).display === 'contents'
+      ? getNonPillChildren(rightGroup).reduce((width, child) => width + Math.ceil(child.getBoundingClientRect().width), 0)
+      : Math.ceil(rightGroup.getBoundingClientRect().width || 0);
     const freeWidth = rowWidth - leftUsed - rightUsed - 16;
 
     const textEl = pill.querySelector('.ag-live-metrics-text');
@@ -504,8 +533,11 @@
     const isDetailed =
       boot.telemetryLayout === 'detailed' ||
       Boolean(boot.userConfig && boot.userConfig.telemetryLayout === 'detailed');
-    const neededWidth = measuredTextWidth > 24 ? measuredTextWidth + 20 : 204;
-    const threshold = prevMode === 'middle' ? Math.max(168, neededWidth) : Math.max(202, neededWidth + 24);
+    const hasRing = Boolean(pill.querySelector && pill.querySelector('.ag-ctx-ring-wrap'));
+    const neededWidth = hasRing ? 36 : (measuredTextWidth > 24 ? measuredTextWidth + 20 : 204);
+    const threshold = hasRing
+      ? (prevMode === 'middle' ? 32 : 44)
+      : (prevMode === 'middle' ? Math.max(168, neededWidth) : Math.max(202, neededWidth + 24));
     const mode = !isDetailed && rowWidth > 0 && freeWidth >= threshold ? 'middle' : 'bottom';
     const sig = mode + ':' + Math.round(rowWidth / 8) + ':' + Math.round(neededWidth / 16);
 
@@ -591,13 +623,7 @@
         ps.rowMode = '';
       }
       if ((window.__ag_tt_owner_pane || '') === k) {
-        window.__ag_tt_pinned = false;
-        window.__ag_tt_hover_opened_at = 0;
-        const tt = document.getElementById('ag-live-metrics-tooltip');
-        if (tt) {
-          tt.removeAttribute('data-visible');
-          tt.removeAttribute('data-expanded');
-        }
+        _closeMetricsTooltip();
       }
     }
   }
@@ -777,6 +803,7 @@
 
   function applyPendingWaitVisuals() {
     if (!MODULES.metrics) return null;
+    syncTooltipQuota(document.getElementById('ag-live-metrics-tooltip'));
     const now = Date.now();
     const panes = discoverConversationPanes();
     pruneStalePills(panes);
@@ -1297,12 +1324,9 @@
           window.__ag_last_metrics = pane.cid && metricsByCid[pane.cid] ? metricsByCid[pane.cid] : null;
         }
         if ((window.__ag_tt_owner_pane || 'main') === pane.key) {
-          window.__ag_tt_pinned = false;
-          window.__ag_tt_hover_opened_at = 0;
+          _closeMetricsTooltip();
           const tt = document.getElementById('ag-live-metrics-tooltip');
           if (tt) {
-            tt.removeAttribute('data-visible');
-            tt.removeAttribute('data-expanded');
             tt.removeAttribute('data-ag-raw-tt');
             tt.innerHTML = '';
           }
@@ -1362,16 +1386,18 @@
     }
   };
   const _onNetworkChange = () => applyPendingWaitVisuals();
-  const _closeMetricsTooltip = () => {
+  function _closeMetricsTooltip() {
     window.__ag_tt_pinned = false;
     window.__ag_tt_hover_opened_at = 0;
     hideTurnMetricsTooltip(true);
+    const ownerId = window.__ag_tt_owner_pane === 'side' ? 'ag-side-metrics-pill' : 'ag-live-metrics-pill';
+    document.getElementById(ownerId)?.setAttribute('aria-expanded', 'false');
     const tt = document.getElementById('ag-live-metrics-tooltip');
     if (tt) {
       tt.removeAttribute('data-expanded');
       tt.removeAttribute('data-visible');
     }
-  };
+  }
   const _onEscapeKey = (e) => {
     if (e && e.key === 'Escape') {
       _closeMetricsTooltip();

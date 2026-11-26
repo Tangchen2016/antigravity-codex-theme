@@ -46,6 +46,7 @@ export function openAllowlistedExternalLink(key, { execFileFn = execFile, platfo
 const __bridgeDir = path.dirname(fileURLToPath(import.meta.url));
 let getLsLogSig = () => '';
 let getDbSignature = () => null;
+let createAccountQuotaReader = () => async () => ({ profile: null, rows: [] });
 let createSshRemoteController = () => ({
   getRemoteMetricsSource: () => null,
   syncState: () => {},
@@ -65,6 +66,10 @@ if (fs.existsSync(path.join(__bridgeDir, 'sqlite-metrics.mjs'))) {
     const sqMod = await import('./sqlite-metrics.mjs');
     if (typeof sqMod.getDbSignature === 'function') getDbSignature = sqMod.getDbSignature;
   } catch {}
+}
+if (fs.existsSync(path.join(__bridgeDir, 'account-quota.mjs'))) {
+  const quotaMod = await import('./account-quota.mjs');
+  createAccountQuotaReader = quotaMod.createAccountQuotaReader;
 }
 if (fs.existsSync(path.join(__bridgeDir, 'ssh-remote.mjs'))) {
   try {
@@ -332,6 +337,7 @@ export function createCdpManager({
   const targetThemeModes = new Map();
   const cdpRelaunchCtrl = createCdpRelaunchController();
   const sshRemoteCtrl = createSshRemoteController();
+  const readAccountQuota = createAccountQuotaReader();
   let isSyncing = false;
   let superseded = false;
   let syncTickCount = 0;
@@ -706,6 +712,7 @@ export function createCdpManager({
           );
           if (!isSwarmIframe) {
             await send('Runtime.addBinding', { name: '__agRequestMetrics' });
+            await send('Runtime.addBinding', { name: '__agRequestAccountQuota' });
             await send('Runtime.addBinding', { name: '__agSyncHostThemeMode' });
             await send('Runtime.addBinding', { name: '__agRequestPromptSuggestion' });
             await send('Runtime.addBinding', { name: '__agGetSettingsState' });
@@ -756,6 +763,19 @@ export function createCdpManager({
                 }
                 syncMetricsForSession(true);
               }
+              return;
+            }
+            if (msg.method === 'Runtime.bindingCalled' && msg.params?.name === '__agRequestAccountQuota') {
+              const { activeConfig } = bundleCtrl.getState();
+              if (isSwarmIframe || !hostConfirmed || !activeConfig.enabled ||
+                (!activeConfig.modules.metrics && !activeConfig.modules.deadlockHealer)) return;
+              void readAccountQuota(endpoint.channel).then((account) => {
+                if (ws.readyState !== WebSocket.OPEN) return;
+                return send('Runtime.evaluate', {
+                  expression: `window.__ag_render_account_quota?.(${JSON.stringify(account)})`,
+                  returnByValue: false
+                });
+              }).catch(() => {});
               return;
             }
             if (msg.method === 'Runtime.bindingCalled' && msg.params?.name === '__agSyncHostThemeMode') {

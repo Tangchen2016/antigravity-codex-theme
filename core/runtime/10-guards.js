@@ -14,6 +14,7 @@
       url.searchParams.delete('settingsOpen');
       url.searchParams.delete('settingsScreen');
       window.history.replaceState(window.history.state, '', url.toString());
+      window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
     }
   };
 
