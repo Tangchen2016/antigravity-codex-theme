@@ -144,6 +144,34 @@ code, pre, kbd, samp, .font-mono, [class*="language-"], .monaco-editor, .xterm, 
   border-left: 1px solid var(--border, #E5E5E7) !important;
 }
 
+/* Restore crisp 1px divider on Antigravity native tiling splitters without re-adding outer card frame */
+[data-split-panes] .agy-sheet[data-sheet-inset] [data-testid="tiling-splitter"] {
+  --card-edge: var(--border, #E5E5E7) !important;
+  --sash-line: var(--border, #C8C8CE) !important;
+}
+
+[data-split-panes] .agy-sheet[data-sheet-inset] [data-testid="tiling-splitter"][data-axis="horizontal"]::before {
+  top: 0 !important;
+  bottom: 0 !important;
+  width: 1px !important;
+  box-shadow: none !important;
+  background-color: var(--border, #E5E5E7) !important;
+}
+
+[data-split-panes] .agy-sheet[data-sheet-inset] [data-testid="tiling-splitter"][data-axis="vertical"]::before {
+  left: 0 !important;
+  right: 0 !important;
+  top: 50% !important;
+  height: 1px !important;
+  box-shadow: none !important;
+  background-color: var(--border, #E5E5E7) !important;
+}
+
+:is(html[data-ag-theme-mode="dark"] body, body.dark) [data-split-panes] .agy-sheet[data-sheet-inset] [data-testid="tiling-splitter"] {
+  --card-edge: var(--border, #2E2E32) !important;
+  --sash-line: #4A4A52 !important;
+}
+
 /* Codex flat rounded user prompt pill (removes heavy card ring & drop shadow) */
 .agy-user-bubble-frame {
   background: transparent !important;
@@ -933,4 +961,35 @@ html[data-ag-model-probing] [role="menu"] {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
+}
+
+/* Double-Esc to stop floating confirmation pill */
+#ag-double-esc-hint {
+  position: fixed;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  background: #0D0D0D;
+  color: #FFFFFF;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 22%);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: ag-model-picker-in 100ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+#ag-double-esc-hint[hidden] {
+  display: none !important;
+}
+
+:is(html[data-ag-theme-mode="dark"] body, body.dark) #ag-double-esc-hint {
+  background: #242428;
+  border: 1px solid #3A3A40;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 45%);
 }

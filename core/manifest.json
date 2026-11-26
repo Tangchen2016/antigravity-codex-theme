@@ -77,16 +77,16 @@
       "bytes": 16866
     },
     "runtime/00-head.js": {
-      "sha256": "33294cdeacc9bf1de5bb042b7703f79ab173e26f05ed7341ee0451e12b0c1513",
-      "bytes": 13063
+      "sha256": "795050d532d98cb6a8ba8ba6092d3792ed6fbf7d17708f78fcac6e27b10982ba",
+      "bytes": 13203
     },
     "runtime/05-account-usage.js": {
       "sha256": "0af7afef9738330e777499b950039af7e40dc8faf416382566ed647220552962",
       "bytes": 873
     },
     "runtime/10-guards.js": {
-      "sha256": "06cfc2d37079bda84c573a010bad8354e796a615b97dcead9075e71ba0a7352c",
-      "bytes": 2634
+      "sha256": "80e06f3c582242713f2286e05a8e41520d1c6f792ef89249b5f6b92fef32ea14",
+      "bytes": 10013
     },
     "runtime/15-sidebar-rail.js": {
       "sha256": "7d9d065449cda86c63ad2b85585ef37d82502a880e23f11617eed677bc423a46",
@@ -105,8 +105,8 @@
       "bytes": 12471
     },
     "runtime/50-telemetry-ui.js": {
-      "sha256": "04a24c3c6ed41afaeccd8afc39e2282909a66e7e02b28570f65593f10b96aaaa",
-      "bytes": 59903
+      "sha256": "4c5f356531980813ba9f34760ad5fb5738a6749b4d3d6cb35cb7f284f4c4fb7c",
+      "bytes": 62455
     },
     "runtime/60-i18n-engine.js": {
       "sha256": "ae9dd2375129426ea209a8d05e3d5facb66eed11f5760171651b00db8aafdbe0",
@@ -129,8 +129,8 @@
       "bytes": 17602
     },
     "styles/00-base.css": {
-      "sha256": "b8b461dd24f07a39deb5a8c721c445e8ceeb0680de92d090cd01626c1ac12291",
-      "bytes": 31119
+      "sha256": "f6121a8045637d51bdb16bbbc1ee6d900c1bbf8d520c622c4240f2686f4b75f5",
+      "bytes": 32942
     },
     "styles/05-sidebar-hover.css": {
       "sha256": "420cf1b1f78145b3c1e463b171af34ae4a267223cd075ee699c74360068ffadb",

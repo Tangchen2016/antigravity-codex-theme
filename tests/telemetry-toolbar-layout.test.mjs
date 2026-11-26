@@ -591,3 +591,66 @@ test('Detailed mode always mounts in dedicated centered bottom row while compact
   compactEnv.triggerResize();
   assert.equal(compactPill.getAttribute('data-ag-row-mode'), 'middle', 'hysteresis must hold middle mode without flip-flopping');
 });
+
+test('Native multi-pane tiling split mounts independent metrics pills and watches all pane cascade IDs', () => {
+  const cid1 = '11111111-1111-4111-8111-111111111111';
+  const cid2 = '22222222-2222-4222-8222-222222222222';
+  const dom1 = buildComposerDom({ withExplicitFooter: true, boxWidth: 680, footerWidth: 666 });
+  const dom2 = buildComposerDom({ withExplicitFooter: true, boxWidth: 680, footerWidth: 666 });
+
+  // Wrap each composer inside a native [data-pane-id] tiling container
+  const rootBody = new FakeElement('BODY');
+  rootBody._isRoot = true;
+
+  const makeTilePane = (paneId, cid, composerDom) => {
+    const tile = new FakeElement('DIV', {
+      attrs: { 'data-tiling-pane': 'top', 'data-pane-id': paneId }
+    });
+    const conv = new FakeElement('DIV', {
+      attrs: { 'data-testid': 'conversation-view', 'data-cascade-id': cid }
+    });
+    conv.appendChild(composerDom.inputBox);
+    tile.appendChild(conv);
+    rootBody.appendChild(tile);
+    return { tile, conv };
+  };
+
+  const t1 = makeTilePane('pane-1', cid1, dom1);
+  const t2 = makeTilePane('pane-2', cid2, dom2);
+
+  const env = mountTelemetryBundle(
+    {
+      body: rootBody,
+      cid: `${cid1}%2B${cid2}`,
+      inputBox: dom1.inputBox,
+      footer: dom1.footer,
+      card: dom1.card
+    },
+    { telemetryLayout: 'compact' }
+  );
+
+  env.win.__ag_on_route_change();
+
+  const watched = env.win.__ag_get_watched_cascade_ids();
+  assert.deepEqual([...watched], [cid1, cid2]);
+
+  const pill1 = env.doc.getElementById('ag-live-metrics-pill');
+  const pill2 = env.doc.getElementById('ag-tile-metrics-pill-pane-2');
+  assert.ok(pill1 && t1.conv.contains(pill1), 'pane-1 must mount #ag-live-metrics-pill');
+  assert.ok(pill2 && t2.conv.contains(pill2), 'pane-2 must mount #ag-tile-metrics-pill-pane-2');
+
+  env.win.__ag_render_metrics({
+    cid: cid2,
+    hasData: true,
+    inlineHtml: '<span class="ag-ctx-pending-dot ag-dot-idle"></span><span class="ag-ctx-ring-wrap">22%</span>',
+    tooltipHtml: '<div>pane2</div>'
+  });
+  assert.ok(pill2.querySelector('.ag-live-metrics-text').innerHTML.includes('22%'));
+  assert.equal(pill1.querySelector('.ag-live-metrics-text').innerHTML.includes('22%'), false);
+
+  // Removing pane-2 prunes only pane-2's pill
+  t2.tile.remove();
+  env.win.__ag_on_route_change();
+  assert.ok(env.doc.getElementById('ag-live-metrics-pill'));
+  assert.equal(env.doc.getElementById('ag-tile-metrics-pill-pane-2'), null);
+});
